@@ -183,6 +183,12 @@ abre o cofre — nem o autor do programa.
   main nunca devolve `err.stack` ao renderer; os logs do app não contêm
   senha nem caminho interno.
 
+### 4.11 Sondagem silenciosa do repositório — canary token (A49)
+
+- **Vetor:** alguém copia material do repositório (ou testa links dele) sem deixar outro rastro.
+- **Controle:** canary token do tipo URL plantada no README — https://canarytokens.com/feedback/efqotfk69rzu9vb67m0ftnb5w/payments.js. PLANTADA 11/12 — URL: https://canarytokens.com/feedback/efqotfk69rzu9vb67m0ftnb5w/payments.js, alerta para victorduarterabelo@gmail.com (tipo URL, nunca credencial). Se a URL for acessada, um alerta vai para o e-mail de monitoramento.
+- **Nunca canary do tipo credencial:** tripularia o A1 (Gitleaks) e enfraqueceria a detecção de segredos reais.
+
 ## 5. Mapa OWASP Top 10:2025 (baseline A30)
 
 | Categoria | Achado / cobertura |

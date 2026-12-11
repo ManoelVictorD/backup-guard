@@ -89,6 +89,7 @@ Um blob cifrado é `[IV de 12 bytes][ciphertext + tag GCM de 16 bytes]`. O manif
 - **Caminhos seguros**: symlink que escape da origem é ignorado; restauração só escreve dentro do destino; `..` nunca atravessa a raiz.
 - **Limites declarados**: 1 GiB por arquivo, 200.000 arquivos por backup — acima disso, erro claro, nunca crash.
 - Detalhes, modelo de ameaças e o teste adversário: [THREAT-MODEL.md](THREAT-MODEL.md), [docs/TESTE-ADVERSARIO.md](docs/TESTE-ADVERSARIO.md), [SECURITY.md](SECURITY.md).
+- **Canary token (A49):** tripwire de detecção — https://canarytokens.com/feedback/efqotfk69rzu9vb67m0ftnb5w/payments.js — se alguém acessar essa URL, um alerta vai para o e-mail de monitoramento do mantenedor.
 
 ## Desenvolvimento
 
