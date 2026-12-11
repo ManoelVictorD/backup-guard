@@ -108,7 +108,7 @@ async function decryptFile(key: Buffer, sourcePath: string, destPath: string): P
     readSync(fd, iv, 0, IV_BYTES, 0);
     const tag = Buffer.alloc(16);
     readSync(fd, tag, 0, 16, stat.size - 16);
-    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
     decipher.setAuthTag(tag);
     await new Promise<void>((resolvePromise, rejectPromise) => {
       const input = createReadStream(sourcePath, { start: IV_BYTES, end: stat.size - 17 });
@@ -237,7 +237,7 @@ export function readManifest(vaultDir: string, header: VaultHeader, password: st
   const ciphertext = packed.subarray(IV_BYTES, packed.length - 16);
   let plaintext: Buffer;
   try {
-    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
     decipher.setAuthTag(tag);
     plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   } catch {

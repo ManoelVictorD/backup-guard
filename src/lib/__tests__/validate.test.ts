@@ -82,8 +82,8 @@ describe('newVaultRequestSchema', () => {
     name: 'Meus documentos',
     sourceDir: '/home/manoel/documentos',
     vaultDir: '/home/manoel/cofre',
-    password: 'SenhaForte-123',
-    passwordConfirm: 'SenhaForte-123',
+    password: 'Senha forte de teste 123',
+    passwordConfirm: 'Senha forte de teste 123',
   };
 
   it('aceita pedido válido', () => {
@@ -91,7 +91,7 @@ describe('newVaultRequestSchema', () => {
   });
 
   it('recusa quando a confirmação difere', () => {
-    const result = newVaultRequestSchema.safeParse({ ...base, passwordConfirm: 'OutraSenha-123' });
+    const result = newVaultRequestSchema.safeParse({ ...base, passwordConfirm: 'Outra senha de teste 123' });
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues[0]?.message).toMatch(/não conferem/);
