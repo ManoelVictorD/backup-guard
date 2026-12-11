@@ -42,7 +42,7 @@
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
     "eslint": "9.39.1",
-    "eslint-plugin-react-hooks": "7.0.1",
+    "eslint-plugin-react-hooks": "7.1.1",
     "fake-indexeddb": "6.2.0",
     "fast-check": "4.3.0",
     "globals": "16.5.0",
