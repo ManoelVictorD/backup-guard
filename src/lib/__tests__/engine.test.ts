@@ -53,6 +53,13 @@ describe('motor de disco', () => {
     expect(() => createVault(vaultDir, 'Outro', PASSWORD)).toThrow(/Já existe um cofre/);
   });
 
+  it('recusa criar cofre em pasta com outros arquivos (sem cofre)', () => {
+    const otherDir = join(base, 'outra-pasta');
+    mkdirSync(otherDir, { recursive: true });
+    writeFileSync(join(otherDir, 'arquivo-solto.txt'), 'nada a ver com cofre\n');
+    expect(() => createVault(otherDir, 'Outro', PASSWORD)).toThrow(/precisa estar vazia/);
+  });
+
   it('primeiro backup é completo; segundo sem mudança é incremental', async () => {
     const first = await runBackup(sourceDir, vaultDir, header, PASSWORD);
     expect(first.manifest.kind).toBe('full');

@@ -13,7 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { newSalt, toBase64 } from '../src/lib/crypto';
 import { BackupError, type VaultHeader } from '../src/lib/types';
 import { vaultPaths } from './engine';
@@ -37,6 +37,12 @@ export function createVault(vaultDir: string, name: string, password: string): V
   mkdirSync(vaultDir, { recursive: true });
   const paths = vaultPaths(vaultDir);
   const entries = readdirSync(vaultDir);
+  // Mensagem precisa sem reintroduzir check-then-act: a decisão usa a
+  // listagem já lida (não um novo existsSync) e a escrita continua
+  // exclusiva ('wx') — a 'wx' é a proteção real contra a corrida.
+  if (entries.includes(basename(paths.header))) {
+    throw new BackupError('vault-exists', 'Já existe um cofre nesta pasta.');
+  }
   if (entries.length > 0) {
     throw new BackupError('dir-not-empty', 'A pasta do cofre precisa estar vazia.');
   }
