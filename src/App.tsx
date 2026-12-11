@@ -488,6 +488,12 @@ export default function App() {
 
             {!vaultOpen && !isDesktop && (
               <section className="card" aria-label="Criar cofre de demonstração">
+                {/* O <form> existe por um motivo técnico: o Chrome emite uma
+                    mensagem no console ("Password field is not contained in a
+                    form") para campo de senha fora de formulário — e a
+                    baseline A39 exige console totalmente silencioso. O
+                    submit é interceptado; o botão continua type="button". */}
+                <form onSubmit={(e) => e.preventDefault()}>
                 <h2>Criar o cofre de demonstração</h2>
                 <p className="muted">
                   A demonstração usa uma pasta virtual com 4 arquivos de exemplo. A senha já
@@ -518,11 +524,16 @@ export default function App() {
                 >
                   Criar cofre de demonstração
                 </button>
+                </form>
               </section>
             )}
 
             {!vaultOpen && isDesktop && (
               <section className="card" aria-label="Abrir ou criar cofre">
+                {/* Mesmo motivo do <form> da seção de demonstração: campo de
+                    senha fora de formulário gera mensagem no console do
+                    Chrome (A39). Submit interceptado; botões type="button". */}
+                <form onSubmit={(e) => e.preventDefault()}>
                 <h2>Abrir ou criar um cofre</h2>
                 <p className="muted">
                   O cofre é uma pasta no seu computador. Tudo dentro dela é cifrado; a pasta
@@ -570,6 +581,7 @@ export default function App() {
                     Abrir cofre existente
                   </button>
                 </div>
+                </form>
               </section>
             )}
 
