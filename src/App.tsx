@@ -501,7 +501,11 @@ export default function App() {
                 </p>
                 <div className="field">
                   <label htmlFor="demo-name">Nome do cofre</label>
-                  <input id="demo-name" value={demoName} onChange={(e) => setDemoName(e.target.value)} maxLength={80} />
+                  {/* autoComplete="username": o Chrome exige autocomplete no
+                      campo de texto que antecede a senha no mesmo formulário
+                      (A39 — sem ele, emite "[DOM] Input elements should have
+                      autocomplete attributes" no console). */}
+                  <input id="demo-name" autoComplete="username" value={demoName} onChange={(e) => setDemoName(e.target.value)} maxLength={80} />
                 </div>
                 <div className="field">
                   <label htmlFor="demo-password">Senha do cofre (mínimo 12 caracteres)</label>
@@ -541,7 +545,10 @@ export default function App() {
                 </p>
                 <div className="field">
                   <label htmlFor="desktop-name">Nome do cofre</label>
-                  <input id="desktop-name" value={desktopName} onChange={(e) => setDesktopName(e.target.value)} maxLength={80} />
+                  {/* autoComplete="username": mesmo motivo do campo da demo
+                      (A39 — o Chrome exige autocomplete no texto que antecede
+                      a senha no formulário). */}
+                  <input id="desktop-name" autoComplete="username" value={desktopName} onChange={(e) => setDesktopName(e.target.value)} maxLength={80} />
                 </div>
                 <div className="field">
                   <label htmlFor="desktop-source">Pasta de origem (o que será copiado)</label>
