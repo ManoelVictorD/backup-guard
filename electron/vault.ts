@@ -1,0 +1,86 @@
+// Backup Guard — cofre no desktop (processo main).
+//
+// Criação e abertura do cofre. O cabeçalho (vault.json) guarda o sal em
+// claro e os parâmetros do KDF — sem segredo. A senha NUNCA é gravada em
+// disco em claro:
+// - durante a sessão, ela vive só na memória do processo main;
+// - para o backup agendado (quando o app não está aberto com o cofre
+//   desbloqueado), ela é guardada no chaveiro do sistema via
+//   Electron safeStorage (DPAPI no Windows, Keychain no macOS, Secret
+//   Service no Linux). Se o chaveiro não estiver disponível, o agendamento
+//   fica indisponível e a interface avisa — nunca há fallback para
+//   arquivo em claro (fail-closed).
+
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { newSalt, toBase64 } from '../src/lib/crypto';
+import { BackupError, type VaultHeader } from '../src/lib/types';
+import { vaultPaths } from './engine';
+
+export interface VaultInfo {
+  vaultId: string;
+  name: string;
+  createdAt: string;
+  versions: number[];
+  latestVersion: number | null;
+}
+
+/** Cria um cofre novo (pasta vazia ou inexistente). */
+export function createVault(vaultDir: string, name: string, password: string): VaultHeader {
+  if (typeof password !== 'string' || password.length < 12) {
+    throw new BackupError('weak-password', 'A senha do cofre precisa ter ao menos 12 caracteres.');
+  }
+  if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 80) {
+    throw new BackupError('invalid-name', 'O nome do cofre precisa ter entre 1 e 80 caracteres.');
+  }
+  mkdirSync(vaultDir, { recursive: true });
+  const paths = vaultPaths(vaultDir);
+  if (existsSync(paths.header)) {
+    throw new BackupError('vault-exists', 'Já existe um cofre nesta pasta.');
+  }
+  const entries = readdirSync(vaultDir);
+  if (entries.length > 0) {
+    throw new BackupError('dir-not-empty', 'A pasta do cofre precisa estar vazia.');
+  }
+  const header: VaultHeader = {
+    format: 'backup-guard-vault/1',
+    vaultId: randomUUID(),
+    createdAt: new Date().toISOString(),
+    kdf: { algo: 'PBKDF2-SHA-512', iterations: 600_000, saltB64: toBase64(newSalt()) },
+    name: name.trim(),
+  };
+  mkdirSync(paths.manifestsDir, { recursive: true });
+  mkdirSync(paths.objectsDir, { recursive: true });
+  writeFileSync(paths.header, `${JSON.stringify(header, null, 2)}\n`, 'utf-8');
+  writeFileSync(paths.latest, JSON.stringify({ version: null }), 'utf-8');
+  writeFileSync(
+    join(vaultDir, 'LEIA-ME.txt'),
+    'Backup Guard — cofre de backup criptografado.\n\n'
+      + 'NÃO apague nem edite os arquivos desta pasta à mão: cada arquivo\n'
+      + 'é cifrado com AES-256-GCM e qualquer alteração é detectada na\n'
+      + 'verificação de integridade. Sem a senha do cofre, NINGUÉM — nem o\n'
+      + 'autor do programa — consegue abrir este backup. Guarde a senha\n'
+      + 'num gerenciador de senhas; se ela for perdida, o backup está\n'
+      + 'perdido junto.\n',
+    'utf-8',
+  );
+  return header;
+}
+
+/** Lê o cabeçalho de um cofre existente. */
+export function openVault(vaultDir: string): VaultHeader {
+  const paths = vaultPaths(vaultDir);
+  if (!existsSync(paths.header)) {
+    throw new BackupError('not-a-vault', 'Esta pasta não é um cofre do Backup Guard.');
+  }
+  try {
+    const header = JSON.parse(readFileSync(paths.header, 'utf-8')) as VaultHeader;
+    if (header.format !== 'backup-guard-vault/1' || typeof header.vaultId !== 'string') {
+      throw new Error('formato inválido');
+    }
+    return header;
+  } catch {
+    throw new BackupError('corrupt-header', 'Cabeçalho do cofre ilegível — o cofre pode estar corrompido.');
+  }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Backup Guard — backup criptografado, com versões e agendamento</title>
+    <meta
+      name="description"
+      content="Backup criptografado (AES-256-GCM, PBKDF2), com versões, backup incremental, agendamento e restauração com verificação de integridade — 100% local, grátis, em pt-BR."
+    />
+    <!--
+      CSP via meta (o GitHub Pages não permite header): restritiva, sem
+      unsafe-inline/unsafe-eval. `frame-ancestors` NÃO entra aqui — a
+      diretiva só vale por header HTTP e geraria mensagem no console
+      (baseline A39); a proteção de framing é o frame-buster em
+      ./frame-buster.js, registrado no THREAT-MODEL.md.
+      `connect-src 'none'`: o app não faz NENHUMA requisição — nem para a
+      mesma origem. O console-check do CI falha se houver qualquer
+      requisição fora de localhost (e, aqui, qualquer requisição).
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script src="./frame-buster.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

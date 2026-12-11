@@ -1,0 +1,367 @@
+// Backup Guard — processo main do Electron.
+//
+// Responsabilidades: janela, IPC auditado (baseline D2: cada handler
+// valida os argumentos e só lê/escreve dentro das pastas escolhidas pelo
+// usuário), agendador local e guarda da senha em memória (nunca em disco
+// em claro; para o backup agendado, a senha vai para o chaveiro do
+// sistema via safeStorage).
+//
+// O renderer NUNCA toca o disco diretamente: toda operação passa por
+// aqui. A senha vive só na memória deste processo enquanto o cofre está
+// aberto; fechar o cofre (ou o app) apaga a senha da memória.
+
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { nextRun } from '../src/lib/schedule';
+import { BackupError, type Manifest, type RunRecord, type Schedule, type VaultHeader } from '../src/lib/types';
+import { newVaultRequestSchema, restoreRequestSchema, scheduleSchema } from '../src/lib/validate';
+import {
+  listVersions,
+  pruneOldVersions,
+  pruneOrphanBlobs,
+  readManifest,
+  restoreVersion,
+  runBackup,
+  verifyVersionOnDisk,
+} from './engine';
+import { resolveSafeDir } from './paths';
+import { createVault, openVault } from './vault';
+
+interface OpenVault {
+  header: VaultHeader;
+  vaultDir: string;
+  sourceDir: string;
+  password: string;
+  schedule: Schedule;
+  runs: RunRecord[];
+  nextDue: Date | null;
+}
+
+const openVaults = new Map<string, OpenVault>();
+let mainWindow: BrowserWindow | null = null;
+
+const DEFAULT_SCHEDULE: Schedule = {
+  frequency: 'daily',
+  time: '02:00',
+  weekdays: [1, 2, 3, 4, 5],
+  enabled: false,
+  retention: 7,
+};
+
+function configPath(vaultDir: string): string {
+  return join(vaultDir, 'config.json');
+}
+
+function runsPath(vaultDir: string): string {
+  return join(vaultDir, 'runs.json');
+}
+
+function scheduleKeyPath(vaultDir: string): string {
+  return join(vaultDir, 'schedule-key.b64');
+}
+
+function loadConfig(vaultDir: string): { sourceDir: string; schedule: Schedule } {
+  try {
+    const raw = JSON.parse(readFileSync(configPath(vaultDir), 'utf-8')) as { sourceDir?: unknown; schedule?: unknown };
+    const schedule = scheduleSchema.safeParse(raw.schedule);
+    return {
+      sourceDir: typeof raw.sourceDir === 'string' ? raw.sourceDir : '',
+      schedule: schedule.success ? schedule.data : DEFAULT_SCHEDULE,
+    };
+  } catch {
+    return { sourceDir: '', schedule: DEFAULT_SCHEDULE };
+  }
+}
+
+function saveConfig(vaultDir: string, sourceDir: string, schedule: Schedule): void {
+  writeFileSync(configPath(vaultDir), `${JSON.stringify({ sourceDir, schedule }, null, 2)}\n`, 'utf-8');
+}
+
+function loadRuns(vaultDir: string): RunRecord[] {
+  try {
+    const raw = JSON.parse(readFileSync(runsPath(vaultDir), 'utf-8')) as unknown;
+    return Array.isArray(raw) ? (raw as RunRecord[]).slice(-50) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRuns(vaultDir: string, runs: RunRecord[]): void {
+  writeFileSync(runsPath(vaultDir), `${JSON.stringify(runs.slice(-50), null, 2)}\n`, 'utf-8');
+}
+
+function toSummary(vault: OpenVault) {
+  const versions = listVersions(vault.vaultDir);
+  return {
+    header: vault.header,
+    sourceDir: vault.sourceDir,
+    versions,
+    latestVersion: versions.length > 0 ? versions[versions.length - 1] : null,
+    schedule: vault.schedule,
+    runs: vault.runs,
+    keychainAvailable: safeStorage.isEncryptionAvailable(),
+  };
+}
+
+function keychainPassword(vaultDir: string): string | null {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    if (!existsSync(scheduleKeyPath(vaultDir))) return null;
+    const encrypted = Buffer.from(readFileSync(scheduleKeyPath(vaultDir), 'utf-8').trim(), 'base64');
+    return safeStorage.decryptString(encrypted);
+  } catch {
+    return null;
+  }
+}
+
+async function executeScheduledBackup(vault: OpenVault): Promise<void> {
+  const password = vault.password || keychainPassword(vault.vaultDir);
+  if (!password) return;
+  try {
+    const { manifest, run } = await runBackup(vault.sourceDir, vault.vaultDir, vault.header, password);
+    void manifest;
+    vault.runs.push(run);
+    saveRuns(vault.vaultDir, vault.runs);
+    pruneOldVersions(vault.vaultDir, vault.schedule.retention);
+    pruneOrphanBlobs(vault.vaultDir, vault.header, password);
+  } catch (error) {
+    const run: RunRecord = {
+      id: `agendado-${Date.now()}`,
+      version: 0,
+      kind: 'incremental',
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      filesNew: 0,
+      filesChanged: 0,
+      filesUnchanged: 0,
+      filesDeleted: 0,
+      bytesNew: 0,
+      ok: false,
+      error: error instanceof Error ? error.message : 'Falha no backup agendado.',
+    };
+    vault.runs.push(run);
+    saveRuns(vault.vaultDir, vault.runs);
+  }
+}
+
+function scheduleTick(): void {
+  const now = new Date();
+  for (const vault of openVaults.values()) {
+    if (!vault.schedule.enabled || !vault.nextDue) continue;
+    if (now.getTime() < vault.nextDue.getTime()) continue;
+    vault.nextDue = nextRun(vault.schedule, now);
+    void executeScheduledBackup(vault);
+  }
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1180,
+    height: 780,
+    minWidth: 960,
+    minHeight: 620,
+    backgroundColor: '#E8EEF4',
+    title: 'Backup Guard',
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  mainWindow.loadFile(join(__dirname, '..', '..', 'dist', 'index.html'));
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+function registerIpc(): void {
+  ipcMain.handle('dialog:open-folder', async () => {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('vault:create', (_event, request: unknown) => {
+    const parsed = newVaultRequestSchema.safeParse(request);
+    if (!parsed.success) {
+      throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Dados do cofre inválidos.');
+    }
+    const { name, sourceDir, vaultDir, password } = parsed.data;
+    const safeSource = resolveSafeDir(sourceDir);
+    if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
+    const header = createVault(vaultDir, name, password);
+    saveConfig(vaultDir, safeSource, DEFAULT_SCHEDULE);
+    saveRuns(vaultDir, []);
+    return header;
+  });
+
+  ipcMain.handle('vault:open', (_event, request: unknown) => {
+    const parsed = (request ?? {}) as { vaultDir?: unknown; password?: unknown; sourceDir?: unknown };
+    if (typeof parsed.vaultDir !== 'string' || typeof parsed.password !== 'string' || typeof parsed.sourceDir !== 'string') {
+      throw new BackupError('invalid-input', 'Dados de abertura do cofre inválidos.');
+    }
+    if (parsed.password.length < 12) {
+      throw new BackupError('weak-password', 'A senha do cofre precisa ter ao menos 12 caracteres.');
+    }
+    const safeSource = resolveSafeDir(parsed.sourceDir);
+    if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
+    const header = openVault(parsed.vaultDir);
+    // Prova da senha: se já existe versão, decifrar o manifesto mais
+    // recente — senha errada falha aqui (tag GCM), antes de qualquer
+    // operação. Com zero versões não há o que decifrar: a senha só é
+    // provada no primeiro backup (não há verificador de senha gravado,
+    // por decisão — um verificador seria um oráculo de força bruta).
+    const versions = listVersions(parsed.vaultDir);
+    if (versions.length > 0) {
+      readManifest(parsed.vaultDir, header, parsed.password, versions[versions.length - 1]);
+    }
+    const config = loadConfig(parsed.vaultDir);
+    const vault: OpenVault = {
+      header,
+      vaultDir: parsed.vaultDir,
+      sourceDir: safeSource,
+      password: parsed.password,
+      schedule: config.schedule,
+      runs: loadRuns(parsed.vaultDir),
+      nextDue: null,
+    };
+    vault.nextDue = nextRun(vault.schedule, new Date());
+    saveConfig(parsed.vaultDir, safeSource, vault.schedule);
+    openVaults.set(parsed.vaultDir, vault);
+    return toSummary(vault);
+  });
+
+  ipcMain.handle('vault:get', (_event, vaultDir: unknown) => {
+    if (typeof vaultDir !== 'string') return null;
+    const vault = openVaults.get(vaultDir);
+    return vault ? toSummary(vault) : null;
+  });
+
+  ipcMain.handle('vault:close', (_event, vaultDir: unknown) => {
+    if (typeof vaultDir !== 'string') return false;
+    const vault = openVaults.get(vaultDir);
+    if (!vault) return false;
+    // Apaga a senha da memória: fechar o cofre é fechar a sessão.
+    vault.password = '';
+    openVaults.delete(vaultDir);
+    return true;
+  });
+
+  ipcMain.handle('backup:run', async (_event, vaultDir: unknown) => {
+    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+    const vault = openVaults.get(vaultDir);
+    if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de rodar o backup.');
+    const { manifest, run } = await runBackup(
+      vault.sourceDir,
+      vault.vaultDir,
+      vault.header,
+      vault.password,
+      (progress) => mainWindow?.webContents.send('backup:progress', progress),
+    );
+    void manifest;
+    vault.runs.push(run);
+    saveRuns(vault.vaultDir, vault.runs);
+    pruneOldVersions(vault.vaultDir, vault.schedule.retention);
+    pruneOrphanBlobs(vault.vaultDir, vault.header, vault.password);
+    return run;
+  });
+
+  ipcMain.handle('backup:manifests', (_event, vaultDir: unknown) => {
+    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+    const vault = openVaults.get(vaultDir);
+    if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de listar as versões.');
+    const manifests: Manifest[] = [];
+    for (const version of listVersions(vaultDir)) {
+      manifests.push(readManifest(vaultDir, vault.header, vault.password, version));
+    }
+    return manifests;
+  });
+
+  ipcMain.handle('backup:verify', async (_event, vaultDir: unknown, version: unknown) => {
+    if (typeof vaultDir !== 'string' || typeof version !== 'number') {
+      throw new BackupError('invalid-input', 'Dados de verificação inválidos.');
+    }
+    const vault = openVaults.get(vaultDir);
+    if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de verificar.');
+    return verifyVersionOnDisk(vaultDir, vault.header, vault.password, version);
+  });
+
+  ipcMain.handle('backup:restore', async (_event, request: unknown) => {
+    const parsed = restoreRequestSchema.safeParse((request ?? {}) as Record<string, unknown>);
+    if (!parsed.success) {
+      throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Dados de restauração inválidos.');
+    }
+    const { version, targetDir, overwrite } = parsed.data;
+    const vaultDir = (request as { vaultDir?: unknown }).vaultDir;
+    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+    const safeTarget = resolveSafeDir(targetDir);
+    if (!safeTarget) throw new BackupError('invalid-input', 'Pasta de destino inválida.');
+    const vault = openVaults.get(vaultDir);
+    if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de restaurar.');
+    return restoreVersion(vaultDir, vault.header, vault.password, version, safeTarget, overwrite);
+  });
+
+  ipcMain.handle('schedule:set', (_event, vaultDir: unknown, schedule: unknown) => {
+    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+    const parsed = scheduleSchema.safeParse(schedule);
+    if (!parsed.success) {
+      throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Agendamento inválido.');
+    }
+    const vault = openVaults.get(vaultDir);
+    if (!vault) throw new BackupError('vault-locked', 'Abra o cofre antes de configurar o agendamento.');
+    vault.schedule = parsed.data;
+    vault.nextDue = nextRun(parsed.data, new Date());
+    saveConfig(vaultDir, vault.sourceDir, parsed.data);
+    return parsed.data;
+  });
+
+  ipcMain.handle('schedule:store-password', (_event, vaultDir: unknown, password: unknown) => {
+    if (typeof vaultDir !== 'string' || typeof password !== 'string' || password.length < 12) {
+      throw new BackupError('invalid-input', 'Senha inválida para o agendamento.');
+    }
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    const encrypted = safeStorage.encryptString(password);
+    writeFileSync(scheduleKeyPath(vaultDir), encrypted.toString('base64'), 'utf-8');
+    return true;
+  });
+
+  ipcMain.handle('schedule:clear-password', (_event, vaultDir: unknown) => {
+    if (typeof vaultDir !== 'string') return false;
+    rmSync(scheduleKeyPath(vaultDir), { force: true });
+    return true;
+  });
+
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    platform: process.platform,
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    keychainAvailable: safeStorage.isEncryptionAvailable(),
+  }));
+}
+
+void app.whenReady().then(() => {
+  registerIpc();
+  createWindow();
+  setInterval(scheduleTick, 30_000);
+  // Pasta de dados do usuário dentro do userData (nada de segredo aqui).
+  mkdirSync(join(app.getPath('userData'), 'vaults'), { recursive: true });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});
+
+// Fechar o app apaga as senhas da memória (o processo morre com elas).
+app.on('before-quit', () => {
+  for (const vault of openVaults.values()) vault.password = '';
+  openVaults.clear();
+});

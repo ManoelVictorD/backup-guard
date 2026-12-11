@@ -1,0 +1,84 @@
+{
+  "author": "Manoel Victor Duarte <victorduarterabelo@gmail.com>",
+  "build": {
+    "appId": "com.manoelvictor.backupguard",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "category": "Utility",
+      "description": "Backup criptografado, com vers\u00f5es e agendamento \u2014 100% local e gr\u00e1tis.",
+      "icon": "build/icon.png",
+      "syncDesktopName": true,
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "productName": "Backup Guard",
+    "publish": null
+  },
+  "dependencies": {
+    "react": "19.2.1",
+    "react-dom": "19.2.1",
+    "zod": "4.6.7"
+  },
+  "description": "Backup criptografado (AES-256-GCM, PBKDF2), com vers\u00f5es, backup incremental, agendamento e restaura\u00e7\u00e3o com verifica\u00e7\u00e3o de integridade \u2014 100% local, gr\u00e1tis, em pt-BR.",
+  "desktopName": "Backup Guard",
+  "devDependencies": {
+    "@eslint/js": "9.39.2",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.0",
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.1.2",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "eslint": "9.39.1",
+    "eslint-plugin-react-hooks": "7.0.1",
+    "fake-indexeddb": "6.2.0",
+    "fast-check": "4.3.0",
+    "globals": "16.5.0",
+    "jsdom": "27.4.0",
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.48.1",
+    "vite": "6.4.6",
+    "vitest": "4.1.12"
+  },
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "homepage": "https://github.com/ManoelVictorD/backup-guard",
+  "main": "dist-electron/electron/main.js",
+  "name": "backup-guard",
+  "overrides": {
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8",
+    "tar": "^8.1.7",
+    "tinypool": "2.2.0"
+  },
+  "private": true,
+  "scripts": {
+    "build": "npm run build:electron && vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:web": "vite build",
+    "console-check": "node scripts/console-check.mjs",
+    "dev": "vite",
+    "dev:electron": "npm run build:electron && electron .",
+    "dist": "npm run build && electron-builder --linux AppImage deb",
+    "lint": "eslint .",
+    "preview": "vite preview",
+    "start": "electron .",
+    "test": "vitest run",
+    "typecheck": "tsc -b --noEmit"
+  },
+  "version": "1.0.0"
+}

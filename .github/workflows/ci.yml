@@ -1,0 +1,342 @@
+# CI do backup-guard — lint + testes + build + segurança.
+#
+# Desktop app (Electron + React + Vite + AES-256-GCM): todo o processamento
+# é local — não há servidor nem back-end. A baseline aplicada é a seção 1 +
+# seção 3 (Desktop, D1–D5) do documento `seguranca-baseline-projetos.md`
+# (ver THREAT-MODEL.md).
+#
+# Todas as Actions de terceiros são fixadas por SHA (baseline A17) — os
+# SHAs foram verificados na API do GitHub em 2026-12-08 e o Dependabot
+# propõe PR quando sai versão nova. O lockfile `.github/workflows/actions.lock`
+# trava também as Actions transitivas (verificado pelo job `lockfile`).
+#
+# Runtime: Node 24.22.3 — o mínimo com o patch de segurança vigente
+# (baseline A32, release de segurança de 01/dez/2026).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Permissões mínimas no nível do workflow: as escritas vivem nos jobs
+# que precisam delas (zizmor: excessive-permissions quando ficam no topo).
+permissions:
+  contents: read
+
+jobs:
+  lint-test-build:
+    name: lint + testes + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0 # histórico completo para o Gitleaks
+          persist-credentials: false
+
+      - name: Setup Node.js 24.22.3
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Testes (Vitest)
+        run: npm test
+
+      - name: Build (Electron + Vite)
+        run: npm run build
+
+  electron-dist:
+    name: Pacote Electron (AppImage + deb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.22.3
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      # O electron-builder precisa das bibliotecas de runtime do Electron
+      # para empacotar no Linux (o pacote em si não executa o app).
+      - name: Dependências de sistema para o empacotamento
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libuuid1 libsecret-1-0
+
+      - name: Build + empacotar (AppImage + deb)
+        run: npm run dist
+
+      # Teste de fumaça do pacote: o AppImage precisa abrir sem erro no
+      # processo main. Sem este passo, um empacotamento quebrado passa no
+      # CI — foi o que aconteceu em 10/12: o "type": "module" do
+      # package.json fazia o Electron tratar o main CommonJS como ESM e o
+      # app morria com "exports is not defined in ES module scope" na
+      # abertura. Extrai fora de release/ (para não inflar o artefato) em
+      # vez de montar (o runner não tem FUSE) e roda sob Xvfb; timeout
+      # 124 = app aberto até ser morto (sucesso).
+      - name: Teste de fumaça — abrir o AppImage extraído
+        run: |
+          rm -rf /tmp/bg-smoke && mkdir -p /tmp/bg-smoke
+          cp "release/Backup Guard-1.0.0.AppImage" /tmp/bg-smoke/bg.AppImage
+          cd /tmp/bg-smoke && ./bg.AppImage --appimage-extract > /dev/null
+          timeout 30 xvfb-run -a ./squashfs-root/AppRun --no-sandbox > /tmp/appimage-smoke.log 2>&1 || test $? -eq 124
+          if grep -q "A JavaScript error occurred" /tmp/appimage-smoke.log; then echo "ERRO no processo main do app empacotado:"; cat /tmp/appimage-smoke.log; exit 1; fi
+          echo "AppImage abriu sem erro no processo main."
+
+      - name: Publicar instaladores como artefato
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: backup-guard-linux
+          path: release/
+          retention-days: 90
+
+  audit:
+    name: Auditoria de dependências
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Setup Node.js 24.22.3
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - name: Instalar dependências
+        run: npm ci
+      - name: Auditoria de dependências (npm audit)
+        run: npm audit --audit-level=high
+
+  gitleaks:
+    name: Gitleaks (histórico completo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Não há allowlist no .gitleaks.toml de propósito: nenhum arquivo
+      # versionado contém segredo — nem falso.
+      # Trava A51: o Gitleaks falha em silêncio quando o arquivo de
+      # configuração existe sem "[extend] useDefault = true" (o arquivo
+      # vazio de regras zera as regras padrão). Este passo reprova o CI
+      # sozinho se a trava não estiver presente.
+      - name: Validar trava A51 do Gitleaks
+        run: |
+          if [ -f .gitleaks.toml ]; then
+            grep -q '^\[extend\]' .gitleaks.toml && grep -q 'useDefault *= *true' .gitleaks.toml || { echo "ERRO A51: .gitleaks.toml existe sem '[extend] useDefault = true' — o Gitleaks não detectaria nada."; exit 1; }
+            echo "Trava A51 OK: .gitleaks.toml tem [extend] useDefault = true."
+          else
+            echo "Sem .gitleaks.toml — trava A51 não se aplica."
+          fi
+      - name: Gitleaks detect
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_VERSION: 8.28.0
+
+  trivy:
+    name: Trivy (arquivos + lockfiles)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Trivy fs scan (CRITICAL/HIGH bloqueiam)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          format: table
+
+  semgrep:
+    name: Semgrep (SAST)
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Instalar Semgrep
+        run: pipx install semgrep==1.188.0
+      - name: Semgrep — varredura SAST (ERROR bloqueia) + SARIF
+        run: semgrep scan --config auto --severity ERROR --error --sarif --output semgrep.sarif --exclude node_modules --exclude dist --exclude dist-electron --exclude release --exclude package-lock.json --exclude coverage
+      - name: Enviar SARIF ao code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: semgrep.sarif
+
+  codeql:
+    name: CodeQL (security-extended)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      # CodeQL com a suíte security-extended: segundo motor de SAST (além
+      # do Semgrep) e a ferramenta que o OSSF Scorecard reconhece no check
+      # SAST (o Semgrep via pip não era detectado).
+      - name: Inicializar CodeQL (security-extended)
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - name: Analisar com CodeQL
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: "/language:javascript-typescript"
+
+  dependency-review:
+    name: Dependency review (PRs)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Dependency review (HIGH/CRITICAL bloqueiam o PR)
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.22.3
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar SBOM (CycloneDX)
+        run: npm sbom --sbom-format cyclonedx > sbom.cdx.json
+
+      - name: Publicar SBOM como artefato
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 90
+
+  lockfile:
+    name: Verificar actions.lock
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Instalar gh actions-lock
+        run: gh extension install github/gh-actions-lock --pin v0.5.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verificar lockfile
+        run: gh actions-lock --verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  zizmor:
+    name: Zizmor (auditoria dos workflows)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Auditar workflows com zizmor
+        uses: zizmorcore/zizmor-action@bd12b495c90993a4301c73398142281a61499af3 # v0.9.0
+        with:
+          inputs: .github/workflows/
+          advanced-security: false
+          online-audits: false
+
+  console-check:
+    name: Console silencioso (A39)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.22.3
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      # O Chrome vem pré-instalado no runner (ubuntu-latest). O script usa
+      # o Playwright (playwright-core, devDependency) com esse binário —
+      # nenhum navegador é baixado no CI.
+      - name: Confirmar Chrome pré-instalado no runner
+        run: |
+          command -v google-chrome || command -v chromium || command -v chromium-browser || { echo "Chrome/Chromium não encontrado no runner"; exit 1; }
+
+      - name: Build (Vite)
+        run: npm run build:web
+
+      - name: Servir o build (vite preview)
+        run: |
+          # --host 127.0.0.1 é obrigatório: sem ele o Vite escuta só no
+          # ::1 (IPv6) e o curl para 127.0.0.1 dá "connection refused".
+          nohup npx vite preview --host 127.0.0.1 --port 4173 --strictPort > /tmp/vite-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null --max-time 2 http://127.0.0.1:4173/; then
+              echo "preview no ar"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "vite preview não subiu"; cat /tmp/vite-preview.log; exit 1
+
+      # O script falha (exit 1) com a lista completa se houver qualquer
+      # mensagem no console — log, info, warning ou error — durante o
+      # carregamento + a demonstração (backup completo + incremental + ataque + verificação + restauração) +
+      # a navegação pelas telas do app. Também falha se houver qualquer
+      # requisição para fora de localhost.
+      - name: Console silencioso (A39)
+        env:
+          CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+        run: node scripts/console-check.mjs http://127.0.0.1:4173/
