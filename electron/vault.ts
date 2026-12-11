@@ -36,9 +36,6 @@ export function createVault(vaultDir: string, name: string, password: string): V
   }
   mkdirSync(vaultDir, { recursive: true });
   const paths = vaultPaths(vaultDir);
-  if (existsSync(paths.header)) {
-    throw new BackupError('vault-exists', 'Já existe um cofre nesta pasta.');
-  }
   const entries = readdirSync(vaultDir);
   if (entries.length > 0) {
     throw new BackupError('dir-not-empty', 'A pasta do cofre precisa estar vazia.');
@@ -52,7 +49,18 @@ export function createVault(vaultDir: string, name: string, password: string): V
   };
   mkdirSync(paths.manifestsDir, { recursive: true });
   mkdirSync(paths.objectsDir, { recursive: true });
-  writeFileSync(paths.header, `${JSON.stringify(header, null, 2)}\n`, 'utf-8');
+  // Criação exclusiva ('wx'): o cabeçalho só é criado se ainda não existir —
+  // sem check-then-act (TOCTOU, CWE-367, CodeQL js/file-system-race #6).
+  // Se outro processo criar o arquivo entre as verificações e a escrita,
+  // a escrita falha com EEXIST em vez de sobrescrever o cofre alheio.
+  try {
+    writeFileSync(paths.header, `${JSON.stringify(header, null, 2)}\n`, { encoding: 'utf-8', flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new BackupError('vault-exists', 'Já existe um cofre nesta pasta.');
+    }
+    throw err;
+  }
   writeFileSync(paths.latest, JSON.stringify({ version: null }), 'utf-8');
   writeFileSync(
     join(vaultDir, 'LEIA-ME.txt'),

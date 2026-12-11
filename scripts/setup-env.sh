@@ -2,14 +2,14 @@
 # setup-env.sh — prepara o runtime do projeto (baseline A32 / A22).
 #
 # O Node do sistema pode estar abaixo da versão com o patch de segurança
-# vigente (Node >= 24.22.3, release de 01/dez/2026). Este script baixa o
-# binário oficial do Node 24.22.3 para ~/workspace/toolchain (que persiste
+# vigente (Node >= 24.24.0, release de 09/dez/2026). Este script baixa o
+# binário oficial do Node 24.24.0 para ~/workspace/toolchain (que persiste
 # entre trocas de VM) e o coloca no PATH. Uso:
 #   source scripts/setup-env.sh
-#   node --version   # v24.22.3
+#   node --version   # v24.24.0
 set -euo pipefail
 
-NODE_VERSION="24.22.3"
+NODE_VERSION="24.24.0"
 TOOLCHAIN_DIR="${HOME}/workspace/toolchain"
 NODE_DIR="${TOOLCHAIN_DIR}/node-v${NODE_VERSION}-linux-x64"
 

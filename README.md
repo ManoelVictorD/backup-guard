@@ -102,7 +102,7 @@ npm run build     # build do Electron + build web
 npm run console-check  # verificação A39: console silencioso no Chromium headless
 ```
 
-Requisitos: Node ≥ 24.22.3 (ver `scripts/setup-env.sh` se o Node do sistema estiver abaixo).
+Requisitos: Node ≥ 24.24.0 (ver `scripts/setup-env.sh` se o Node do sistema estiver abaixo).
 
 ## O que o Backup Guard NÃO faz
 

@@ -37,6 +37,9 @@ workflows:
         - 'actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b'
         - 'actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa'
         - 'actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e'
+    '.github/workflows/pre-commit.yml':
+        - 'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09'
+        - 'pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd'
     # uptime.yml não usa nenhuma Action de terceiros (só curl + gh CLI
     # pré-instalados no runner) — a lista vazia é o registro de que o
     # workflow foi considerado, não esquecido.
@@ -57,6 +60,13 @@ dependencies:
         commit: 'sha1-ba6de6cc0565af1f42295590380973573297e31f'
         owner_id: 69326764
         repo_id: 1062160583
+    'pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd':
+        ref: 'v3.0.1'
+        commit: 'sha1-2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd'
+        owner_id: 6943086
+        repo_id: 204199630
+        uses:
+            - 'actions/cache@v4'
     'trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71':
         ref: 'v3.100.1'
         commit: 'sha1-4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
