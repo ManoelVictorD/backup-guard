@@ -225,3 +225,27 @@ describe('pruneVersions / nextVersion', () => {
     expect(nextVersion([1, 2, 5])).toBe(6);
   });
 });
+
+describe('auditoria 12/12 — manifesto e caminhos', () => {
+  it('validateManifest com entrada null lança BackupError, não TypeError', () => {
+    const manifest = {
+      format: 'backup-guard-manifest/1',
+      vaultId: 'v1',
+      version: 1,
+      kind: 'full',
+      parentVersion: null,
+      createdAt: new Date().toISOString(),
+      files: [null],
+      deleted: [],
+      stats: { filesNew: 0, filesChanged: 0, filesUnchanged: 0, filesDeleted: 0, bytesNew: 0 },
+    };
+    expect(() => validateManifest(manifest, 'v1')).toThrow(/Manifesto inválido/);
+  });
+
+  it('caminhos Windows perigosos são recusados', () => {
+    for (const p of ['CON', 'docs/NUL.txt', 'arquivo:stream', 'pasta./a.txt', 'a.txt ', 'COM1']) {
+      expect(isSafeRelativePath(p)).toBe(false);
+    }
+    expect(isSafeRelativePath('docs/relatorio.pdf')).toBe(true);
+  });
+});

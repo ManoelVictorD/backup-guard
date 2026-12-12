@@ -13,7 +13,7 @@ import {
   runBackup,
   verifyVersionOnDisk,
 } from '../../../electron/engine';
-import { createVault } from '../../../electron/vault';
+import { createVault, openVault } from '../../../electron/vault';
 import type { VaultHeader } from '../types';
 
 const PASSWORD = 'SenhaForte-Disco-2026!';
@@ -165,5 +165,55 @@ describe('motor de disco', () => {
     symlinkSync(outside, join(sourceDir, 'atalho.txt'));
     const { manifest } = await runBackup(sourceDir, vaultDir, header, PASSWORD);
     expect(manifest.files.map((f) => f.path)).not.toContain('atalho.txt');
+  });
+});
+
+describe('auditoria 12/12 — regressões do motor de disco', () => {
+  it('arquivo vazio faz backup, verifica e restaura', async () => {
+    writeFileSync(join(sourceDir, 'vazio.txt'), '');
+    const { manifest } = await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    expect(manifest.files.map((f) => f.path)).toContain('vazio.txt');
+    expect(await verifyVersionOnDisk(vaultDir, header, PASSWORD, 1)).toEqual([]);
+    const target = join(base, 'restaurado');
+    await restoreVersion(vaultDir, header, PASSWORD, 1, target, false);
+    expect(readFileSync(join(target, 'vazio.txt'), 'utf-8')).toBe('');
+  });
+
+  it('cadeia de symlinks a -> b -> fora não entra no backup', async () => {
+    const outside = join(base, 'segredo.txt');
+    writeFileSync(outside, 'segredo\n');
+    symlinkSync(outside, join(sourceDir, 'b.txt'));
+    symlinkSync(join(sourceDir, 'b.txt'), join(sourceDir, 'a-link.txt'));
+    const { manifest } = await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    const paths = manifest.files.map((f) => f.path);
+    expect(paths).not.toContain('a-link.txt');
+    expect(paths).not.toContain('b.txt');
+  });
+
+  it('symlink de pasta para ancestral não trava a varredura', async () => {
+    symlinkSync(sourceDir, join(sourceDir, 'docs', 'volta'));
+    const { manifest } = await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    expect(manifest.files.length).toBeGreaterThan(0);
+  });
+
+  it('restauração recusa pai symlink e não escreve fora do destino', async () => {
+    await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    const outside = join(base, 'fora');
+    mkdirSync(outside, { recursive: true });
+    const target = join(base, 'destino');
+    mkdirSync(target, { recursive: true });
+    symlinkSync(outside, join(target, 'docs'));
+    await expect(restoreVersion(vaultDir, header, PASSWORD, 1, target, true)).rejects.toThrow();
+    expect(existsSync(join(outside, 'b.txt'))).toBe(false);
+  });
+
+  it('cabeçalho sem kdf é erro tratado, não TypeError cru', () => {
+    writeFileSync(join(vaultDir, 'vault.json'), JSON.stringify({ format: 'backup-guard-vault/1', vaultId: header.vaultId }));
+    expect(() => openVault(vaultDir)).toThrow(/Cabeçalho do cofre inválido/);
+  });
+
+  it('versão inválida é erro tratado, sem caminho interno', async () => {
+    await expect(verifyVersionOnDisk(vaultDir, header, PASSWORD, Number.NaN)).rejects.toThrow(/Versão inválida/);
+    await expect(restoreVersion(vaultDir, header, PASSWORD, -1, join(base, 'x'), false)).rejects.toThrow(/Versão inválida/);
   });
 });

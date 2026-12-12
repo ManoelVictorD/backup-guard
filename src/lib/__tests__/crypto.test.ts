@@ -130,3 +130,12 @@ describe('passwordStrength', () => {
     expect(label).toMatch(/forte/i);
   });
 });
+
+describe('auditoria 12/12 — arquivo vazio', () => {
+  it('blob de 28 bytes (IV+tag) decifra para vazio', async () => {
+    const key = await keyFor();
+    const packed = await encryptBytes(key, new Uint8Array(0));
+    expect(packed.length).toBe(28);
+    expect(await decryptBytes(key, packed)).toEqual(new Uint8Array(0));
+  });
+});

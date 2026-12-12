@@ -8,6 +8,7 @@
 import {
   BackupError,
   MANIFEST_FORMAT,
+  MAX_FILE_BYTES,
   MAX_FILES_PER_BACKUP,
   MAX_PATH_LENGTH,
   type BackupPlan,
@@ -37,6 +38,13 @@ export function isSafeRelativePath(path: string): boolean {
   const segments = path.split('/');
   for (const segment of segments) {
     if (segment === '' || segment === '.' || segment === '..') return false;
+    // Windows: ADS (arquivo:stream), nomes reservados (CON, PRN, AUX, NUL,
+    // COM1-9, LPT1-9) e segmento terminando em ponto/espaço são armadilhas
+    // de restauração — recusados em qualquer plataforma (auditoria 12/12).
+    if (segment.includes(':')) return false;
+    if (/[. ]$/.test(segment)) return false;
+    const base = segment.split('.')[0]?.toUpperCase() ?? '';
+    if (['CON', 'PRN', 'AUX', 'NUL'].includes(base) || /^(COM|LPT)[1-9]$/.test(base)) return false;
   }
   return true;
 }
@@ -176,8 +184,16 @@ export function validateManifest(value: unknown, expectedVaultId: string): Manif
   if (!Array.isArray(m.files)) {
     throw new BackupError('invalid-manifest', 'Manifesto inválido: lista de arquivos ausente.');
   }
+  if (m.files.length > MAX_FILES_PER_BACKUP) {
+    throw new BackupError('invalid-manifest', 'Manifesto inválido: arquivos demais.');
+  }
   const seen = new Set<string>();
-  for (const file of m.files as Array<Record<string, unknown>>) {
+  for (const rawFile of m.files as unknown[]) {
+    // Entrada null/string é manifesto inválido, nunca TypeError cru.
+    if (typeof rawFile !== 'object' || rawFile === null) {
+      throw new BackupError('invalid-manifest', 'Manifesto inválido: entrada de arquivo não é objeto.');
+    }
+    const file = rawFile as Record<string, unknown>;
     if (typeof file.path !== 'string' || !isSafeRelativePath(file.path)) {
       throw new BackupError('invalid-manifest', 'Manifesto inválido: caminho de arquivo inseguro.');
     }
@@ -191,11 +207,18 @@ export function validateManifest(value: unknown, expectedVaultId: string): Manif
     if (file.blob !== blobNameFor(file.sha256)) {
       throw new BackupError('invalid-manifest', 'Manifesto inválido: blob não corresponde ao hash.');
     }
-    if (!Number.isInteger(file.size) || (file.size as number) < 0) {
+    if (!Number.isInteger(file.size) || (file.size as number) < 0 || (file.size as number) > MAX_FILE_BYTES) {
       throw new BackupError('invalid-manifest', 'Manifesto inválido: tamanho fora da faixa.');
     }
+    if (!Number.isInteger(file.encryptedBytes) || (file.encryptedBytes as number) < 0
+      || (file.encryptedBytes as number) > MAX_FILE_BYTES + 1024) {
+      throw new BackupError('invalid-manifest', 'Manifesto inválido: tamanho cifrado fora da faixa.');
+    }
+    if (typeof file.mtimeMs !== 'number' || !Number.isFinite(file.mtimeMs) || file.mtimeMs < 0) {
+      throw new BackupError('invalid-manifest', 'Manifesto inválido: mtime fora da faixa.');
+    }
   }
-  if (!Array.isArray(m.deleted)) {
+  if (!Array.isArray(m.deleted) || m.deleted.length > MAX_FILES_PER_BACKUP) {
     throw new BackupError('invalid-manifest', 'Manifesto inválido: lista de excluídos ausente.');
   }
   for (const path of m.deleted as unknown[]) {

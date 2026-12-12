@@ -22,23 +22,29 @@ import {
   createReadStream,
   createWriteStream,
   existsSync,
+  fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
-  readlinkSync,
+  realpathSync,
   readSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
+import { dirname, join, resolve, sep } from 'node:path';
 import { buildManifest, isSafeRelativePath, planBackup, validateManifest, verifyVersion } from '../src/lib/backup';
 import { KDF_ITERATIONS } from '../src/lib/crypto';
 import {
   BackupError,
   MAX_FILE_BYTES,
+  MAX_FILES_PER_BACKUP,
   type Manifest,
   type RunRecord,
   type SourceFile,
@@ -55,8 +61,35 @@ export interface BackupProgress {
 
 export type ProgressCallback = (progress: BackupProgress) => void;
 
-function deriveKeyNode(password: string, salt: Buffer): Buffer {
-  return pbkdf2Sync(password, salt, KDF_ITERATIONS, 32, 'sha512');
+function deriveKeyNode(password: string, header: VaultHeader): Buffer {
+  const salt = Buffer.from(header.kdf.saltB64, 'base64');
+  if (salt.length < 16) {
+    throw new BackupError('corrupt-header', 'Cabeçalho do cofre inválido: sal curto demais.');
+  }
+  // Iterações do cabeçalho são honradas (validadas na abertura: nunca
+  // abaixo do piso de 600 mil — sem downgrade silencioso).
+  const iterations = Math.max(KDF_ITERATIONS, Math.floor(header.kdf.iterations) || KDF_ITERATIONS);
+  return pbkdf2Sync(password, salt, iterations, 32, 'sha512');
+}
+
+/** Trava por cofre: backup manual e agendado nunca disputam versão/tmp. */
+const vaultLocks = new Map<string, Promise<unknown>>();
+async function withVaultLock<T>(vaultDir: string, fn: () => Promise<T>): Promise<T> {
+  const key = resolve(vaultDir);
+  const previous = vaultLocks.get(key) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  vaultLocks.set(key, run.catch(() => undefined));
+  try {
+    return await run;
+  } finally {
+    if (vaultLocks.get(key) === run.catch(() => undefined)) vaultLocks.delete(key);
+  }
+}
+
+function assertValidVersion(version: number): void {
+  if (!Number.isInteger(version) || version < 1 || version > 1_000_000) {
+    throw new BackupError('invalid-version', 'Versão inválida.');
+  }
 }
 
 /** SHA-256 de um arquivo, por stream (nunca carrega o arquivo inteiro). */
@@ -74,63 +107,104 @@ export async function hashFile(filePath: string): Promise<string> {
 async function encryptFile(key: Buffer, sourcePath: string, destPath: string): Promise<number> {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
-  return new Promise((resolvePromise, rejectPromise) => {
-    const input = createReadStream(sourcePath);
-    const output = createWriteStream(destPath);
-    output.write(iv);
-    let bytes = IV_BYTES;
-    cipher.on('data', (chunk: Buffer) => {
+  // 'wx': destino tmp pré-plantado (symlink) nunca é truncado/seguido.
+  const output = createWriteStream(destPath, { flags: 'wx' });
+  let bytes = IV_BYTES;
+  const counter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
       bytes += chunk.length;
-      output.write(chunk);
-    });
-    cipher.on('end', () => {
-      const tag = cipher.getAuthTag();
-      bytes += tag.length;
-      output.write(tag);
-      output.end(() => resolvePromise(bytes));
-    });
-    cipher.on('error', rejectPromise);
-    input.on('error', rejectPromise);
-    output.on('error', rejectPromise);
-    input.pipe(cipher);
+      cb(null, chunk);
+    },
   });
+  try {
+    await new Promise<void>((res, rej) => {
+      output.once('error', rej);
+      output.write(iv, (err) => (err ? rej(err) : res()));
+    });
+    // pipeline respeita backpressure (arquivo de 1 GiB não enche a memória).
+    await pipeline(createReadStream(sourcePath), cipher, counter, output, { end: false });
+    const tag = cipher.getAuthTag();
+    bytes += tag.length;
+    await new Promise<void>((res, rej) => {
+      output.once('error', rej);
+      output.write(tag, (err) => (err ? rej(err) : res()));
+    });
+    await new Promise<void>((res, rej) => {
+      output.once('error', rej);
+      output.end(() => res());
+    });
+    // fsync antes do rename: crash não deixa manifesto apontando para
+    // blob que não chegou ao disco.
+    const fd = openSync(destPath, 'r');
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+    return bytes;
+  } catch (err) {
+    output.destroy();
+    rmSync(destPath, { force: true });
+    throw err;
+  }
 }
 
 /** Decifra um blob para o destino, verificando a tag GCM. Falha se adulterado. */
 async function decryptFile(key: Buffer, sourcePath: string, destPath: string): Promise<void> {
+  const stat = statSync(sourcePath);
+  // Arquivo vazio: blob tem exatamente IV+tag (28 bytes) e é VÁLIDO —
+  // o `<=` antigo recusava a restauração inteira por um arquivo vazio.
+  if (stat.size < IV_BYTES + 16) {
+    throw new BackupError('invalid-blob', 'Blob cifrado inválido: curto demais.');
+  }
   const fd = openSync(sourcePath, 'r');
+  let iv: Buffer;
+  let tag: Buffer;
   try {
-    const stat = statSync(sourcePath);
-    if (stat.size <= IV_BYTES + 16) {
-      throw new BackupError('invalid-blob', 'Blob cifrado inválido: curto demais.');
-    }
-    const iv = Buffer.alloc(IV_BYTES);
+    iv = Buffer.alloc(IV_BYTES);
     readSync(fd, iv, 0, IV_BYTES, 0);
-    const tag = Buffer.alloc(16);
+    tag = Buffer.alloc(16);
     readSync(fd, tag, 0, 16, stat.size - 16);
-    const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
-    decipher.setAuthTag(tag);
-    await new Promise<void>((resolvePromise, rejectPromise) => {
-      const input = createReadStream(sourcePath, { start: IV_BYTES, end: stat.size - 17 });
-      const output = createWriteStream(destPath);
-      input.on('error', rejectPromise);
-      output.on('error', rejectPromise);
-      output.on('finish', resolvePromise);
-      decipher.on('error', rejectPromise);
-      input.pipe(decipher).pipe(output);
-    });
   } finally {
     closeSync(fd);
+  }
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
+  // Decifra para tmp irmão e só renomeia após a tag fechar: destino nunca
+  // recebe plaintext parcial de blob adulterado.
+  const tmp = `${destPath}.dec-${randomBytes(6).toString('hex')}`;
+  try {
+    if (stat.size === IV_BYTES + 16) {
+      const plain = Buffer.concat([decipher.update(Buffer.alloc(0)), decipher.final()]);
+      writeFileSync(tmp, plain, { flag: 'wx' });
+    } else {
+      await pipeline(
+        createReadStream(sourcePath, { start: IV_BYTES, end: stat.size - 17 }),
+        decipher,
+        createWriteStream(tmp, { flags: 'wx' }),
+      );
+    }
+    renameSync(tmp, destPath);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
   }
 }
 
 /** Varre a origem (recursiva, sem seguir symlink que escape da raiz). */
 export async function walkSource(root: string): Promise<SourceFile[]> {
-  const absoluteRoot = resolve(root);
+  // Raiz real (sem symlink): a comparação é sempre realpath x realpath.
+  const absoluteRoot = realpathSync(resolve(root));
   const out: SourceFile[] = [];
-  const stack: string[] = [absoluteRoot];
+  const visitedDirs = new Set<string>();
+  const stack: { abs: string; rel: string }[] = [{ abs: absoluteRoot, rel: '' }];
   while (stack.length > 0) {
-    const dir = stack.pop() as string;
+    const { abs: dir, rel: dirRel } = stack.pop() as { abs: string; rel: string };
+    // Inode visitado não repete: symlink para ancestral não vira loop.
+    try {
+      const st = statSync(dir);
+      const inodeKey = `${st.dev}:${st.ino}`;
+      if (visitedDirs.has(inodeKey)) continue;
+      visitedDirs.add(inodeKey);
+    } catch {
+      throw new BackupError('unreadable-dir', 'Não foi possível ler uma pasta da origem.');
+    }
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -139,28 +213,35 @@ export async function walkSource(root: string): Promise<SourceFile[]> {
     }
     for (const entry of entries) {
       const full = join(dir, entry.name);
-      const rel = relative(absoluteRoot, full).split(sep).join('/');
+      const rel = dirRel ? `${dirRel}/${entry.name}` : entry.name;
       if (entry.name === '.backup-guard') continue;
+      if (out.length > MAX_FILES_PER_BACKUP) {
+        throw new BackupError('too-many-files', 'Arquivos demais na origem para um backup.');
+      }
       if (entry.isSymbolicLink()) {
-        // Symlink: só vale se apontar para dentro da raiz; fora dela, ignora.
+        // Alvo REAL (cadeia inteira resolvida): a -> b -> /fora escapa da
+        // resolução lexical antiga e entrava no backup (auditoria 12/12).
         let real: string;
         try {
-          real = resolve(dirname(full), readlinkSync(full));
+          real = realpathSync(full);
         } catch {
           continue;
         }
         if (!isInside(absoluteRoot, real)) continue;
         const stat = statSync(real);
-        if (stat.isDirectory()) stack.push(full);
+        if (stat.isDirectory()) stack.push({ abs: full, rel });
         else if (stat.isFile()) out.push(await toSourceFile(full, rel));
         continue;
       }
       if (entry.isDirectory()) {
-        stack.push(full);
+        stack.push({ abs: full, rel });
       } else if (entry.isFile()) {
         out.push(await toSourceFile(full, rel));
       }
     }
+  }
+  if (out.length > MAX_FILES_PER_BACKUP) {
+    throw new BackupError('too-many-files', 'Arquivos demais na origem para um backup.');
   }
   out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return out;
@@ -227,8 +308,15 @@ function manifestPath(vaultDir: string, version: number): string {
 
 /** Decifra e valida o manifesto de uma versão. */
 export function readManifest(vaultDir: string, header: VaultHeader, password: string, version: number): Manifest {
-  const key = deriveKeyNode(password, Buffer.from(header.kdf.saltB64, 'base64'));
-  const packed = readFileSync(manifestPath(vaultDir, version));
+  assertValidVersion(version);
+  const key = deriveKeyNode(password, header);
+  const path = manifestPath(vaultDir, version);
+  // Teto de tamanho antes de ler: manifesto gigante/adulterado não é
+  // carregado inteiro na memória sem limite.
+  if (!existsSync(path) || statSync(path).size > 64 * 1024 * 1024) {
+    throw new BackupError('invalid-manifest', 'Manifesto ausente ou grande demais.');
+  }
+  const packed = readFileSync(path);
   if (packed.length <= IV_BYTES + 16) {
     throw new BackupError('invalid-manifest', 'Manifesto cifrado inválido.');
   }
@@ -253,7 +341,7 @@ export function readManifest(vaultDir: string, header: VaultHeader, password: st
 }
 
 function writeManifest(vaultDir: string, header: VaultHeader, password: string, manifest: Manifest): void {
-  const key = deriveKeyNode(password, Buffer.from(header.kdf.saltB64, 'base64'));
+  const key = deriveKeyNode(password, header);
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const plaintext = Buffer.from(JSON.stringify(manifest), 'utf-8');
@@ -261,8 +349,14 @@ function writeManifest(vaultDir: string, header: VaultHeader, password: string, 
   const tag = cipher.getAuthTag();
   const packed = Buffer.concat([iv, ciphertext, tag]);
   mkdirSync(vaultPaths(vaultDir).manifestsDir, { recursive: true });
-  const tmp = `${manifestPath(vaultDir, manifest.version)}.tmp`;
-  writeFileSync(tmp, packed);
+  const tmp = `${manifestPath(vaultDir, manifest.version)}.tmp-${randomBytes(6).toString('hex')}`;
+  const fd = openSync(tmp, 'wx');
+  try {
+    writeSync(fd, packed);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
   renameSync(tmp, manifestPath(vaultDir, manifest.version));
   writeFileSync(vaultPaths(vaultDir).latest, JSON.stringify({ version: manifest.version }));
 }
@@ -278,8 +372,18 @@ export async function runBackup(
   password: string,
   onProgress: ProgressCallback = () => undefined,
 ): Promise<{ manifest: Manifest; run: RunRecord }> {
+  return withVaultLock(vaultDir, () => runBackupInner(sourceDir, vaultDir, header, password, onProgress));
+}
+
+async function runBackupInner(
+  sourceDir: string,
+  vaultDir: string,
+  header: VaultHeader,
+  password: string,
+  onProgress: ProgressCallback = () => undefined,
+): Promise<{ manifest: Manifest; run: RunRecord }> {
   const startedAt = new Date();
-  const key = deriveKeyNode(password, Buffer.from(header.kdf.saltB64, 'base64'));
+  const key = deriveKeyNode(password, header);
   const versions = listVersions(vaultDir);
   const previous = versions.length > 0
     ? readManifest(vaultDir, header, password, versions[versions.length - 1])
@@ -298,8 +402,15 @@ export async function runBackup(
   for (const [sha256, file] of byHash) {
     const blobPath = join(vaultPaths(vaultDir).objectsDir, `${sha256}.bgenc`);
     if (!existsSync(blobPath)) {
-      const tmp = `${blobPath}.tmp`;
-      const bytes = await encryptFile(key, join(sourceDir, ...file.path.split('/')), tmp);
+      const sourcePath = join(sourceDir, ...file.path.split('/'));
+      // TOCTOU: se o arquivo mudou (ou virou symlink) entre a varredura e
+      // a cifra, o hash não bate e o backup aborta em vez de nascer
+      // inconsistente com o manifesto.
+      if ((await hashFile(sourcePath)) !== sha256) {
+        throw new BackupError('source-changed', `Arquivo mudou durante o backup: ${file.path}. Rode de novo.`);
+      }
+      const tmp = `${blobPath}.tmp-${randomBytes(6).toString('hex')}`;
+      const bytes = await encryptFile(key, sourcePath, tmp);
       renameSync(tmp, blobPath);
       encryptedSizes.set(sha256, bytes);
     } else {
@@ -345,13 +456,29 @@ export async function restoreVersion(
   targetDir: string,
   overwrite: boolean,
 ): Promise<{ filesRestored: number; bytesRestored: number }> {
+  assertValidVersion(version);
+  return withVaultLock(vaultDir, () => restoreVersionInner(vaultDir, header, password, version, targetDir, overwrite));
+}
+
+async function restoreVersionInner(
+  vaultDir: string,
+  header: VaultHeader,
+  password: string,
+  version: number,
+  targetDir: string,
+  overwrite: boolean,
+): Promise<{ filesRestored: number; bytesRestored: number }> {
   const manifest = readManifest(vaultDir, header, password, version);
-  const key = deriveKeyNode(password, Buffer.from(header.kdf.saltB64, 'base64'));
-  const absoluteTarget = resolve(targetDir);
-  mkdirSync(absoluteTarget, { recursive: true });
+  const key = deriveKeyNode(password, header);
+  mkdirSync(resolve(targetDir), { recursive: true });
+  const absoluteTarget = realpathSync(resolve(targetDir));
 
   // Fase 1 — verificar tudo num diretório temporário dentro do destino.
   const staging = join(absoluteTarget, '.backup-guard-restore');
+  // Staging pré-plantado como symlink nunca é seguido/apagado através dele.
+  try {
+    if (lstatSync(staging).isSymbolicLink()) rmSync(staging, { force: true });
+  } catch { /* não existe: ok */ }
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(staging, { recursive: true });
   const problems: string[] = [];
@@ -389,7 +516,31 @@ export async function restoreVersion(
         throw new BackupError('unsafe-path', 'Restauração recusada: caminho fora do destino.');
       }
       if (existsSync(dest) && !overwrite) continue;
+      // Pai symlink dentro do destino escreveria FORA dele (auditoria
+      // 12/12): qualquer componente existente do caminho que seja symlink
+      // aborta a restauração; depois do mkdir, o pai real tem que estar
+      // dentro do destino real.
+      const relParts = file.path.split('/').slice(0, -1);
+      let cursor = absoluteTarget;
+      for (const part of relParts) {
+        cursor = join(cursor, part);
+        try {
+          if (lstatSync(cursor).isSymbolicLink()) {
+            throw new BackupError('unsafe-path', 'Restauração recusada: pasta de destino contém link simbólico.');
+          }
+        } catch (err) {
+          if (err instanceof BackupError) throw err;
+          break; // ainda não existe: o mkdir abaixo cria
+        }
+      }
       mkdirSync(dirname(dest), { recursive: true });
+      if (!isInside(absoluteTarget, realpathSync(dirname(dest)))) {
+        throw new BackupError('unsafe-path', 'Restauração recusada: caminho fora do destino.');
+      }
+      // Destino existente como symlink: remove o LINK, nunca escreve no alvo.
+      try {
+        if (lstatSync(dest).isSymbolicLink()) rmSync(dest, { force: true });
+      } catch { /* não existe: ok */ }
       renameSync(staged, dest);
       filesRestored += 1;
       bytesRestored += file.size;
@@ -410,8 +561,9 @@ export async function verifyVersionOnDisk(
   password: string,
   version: number,
 ): Promise<{ path: string; problem: string }[]> {
+  assertValidVersion(version);
   const manifest = readManifest(vaultDir, header, password, version);
-  const key = deriveKeyNode(password, Buffer.from(header.kdf.saltB64, 'base64'));
+  const key = deriveKeyNode(password, header);
   const problems: { path: string; problem: string }[] = [];
   const tmpDir = join(vaultDir, '.verify-tmp');
   rmSync(tmpDir, { recursive: true, force: true });

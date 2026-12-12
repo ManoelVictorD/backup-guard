@@ -77,7 +77,7 @@ export async function encryptBytes(key: CryptoKey, plaintext: Uint8Array): Promi
  * adulterado — a tag GCM não mente.
  */
 export async function decryptBytes(key: CryptoKey, packed: Uint8Array): Promise<Uint8Array> {
-  if (!(packed instanceof Uint8Array) || packed.length <= IV_BYTES + 16) {
+  if (!(packed instanceof Uint8Array) || packed.length < IV_BYTES + 16) {
     throw new Error('Blob cifrado inválido: curto demais para conter IV + tag GCM.');
   }
   const iv = packed.slice(0, IV_BYTES);

@@ -39,3 +39,23 @@ export function resolveSafeDir(requestedPath: string): string | null {
     return null;
   }
 }
+
+/**
+ * Resolve uma pasta de cofre que pode ainda não existir (criação): o pai
+ * tem que existir (realpath) e o nome final tem que ser um segmento
+ * simples — nunca raiz do sistema nem caminho com travessia.
+ */
+export function resolveSafeNewDir(requestedPath: string): string | null {
+  if (typeof requestedPath !== 'string' || requestedPath.length === 0 || requestedPath.length > 4096) {
+    return null;
+  }
+  const absolute = resolve(requestedPath);
+  const existing = resolveSafeDir(absolute);
+  if (existing) return existing;
+  const parent = resolve(absolute, '..');
+  const name = absolute.slice(parent.length).replace(/^[/\\]+/, '');
+  if (!name || name.includes('/') || name.includes('\\') || name === '.' || name === '..') return null;
+  const realParent = resolveSafeDir(parent);
+  if (!realParent) return null;
+  return resolve(realParent, name);
+}

@@ -25,7 +25,7 @@ import {
   runBackup,
   verifyVersionOnDisk,
 } from './engine';
-import { resolveSafeDir } from './paths';
+import { resolveSafeDir, resolveSafeNewDir } from './paths';
 import { createVault, openVault } from './vault';
 
 interface OpenVault {
@@ -176,6 +176,14 @@ function createWindow(): void {
   });
 }
 
+/** Cofre aberto a partir de caminho do renderer (normalizado, D2). */
+function getOpenVault(vaultDir: unknown): OpenVault | null {
+  if (typeof vaultDir !== 'string') return null;
+  const safe = resolveSafeDir(vaultDir);
+  if (safe && openVaults.has(safe)) return openVaults.get(safe) as OpenVault;
+  return openVaults.get(vaultDir) ?? null;
+}
+
 function registerIpc(): void {
   ipcMain.handle('dialog:open-folder', async () => {
     if (!mainWindow) return null;
@@ -192,15 +200,17 @@ function registerIpc(): void {
     const { name, sourceDir, vaultDir, password } = parsed.data;
     const safeSource = resolveSafeDir(sourceDir);
     if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
-    const header = createVault(vaultDir, name, password);
-    saveConfig(vaultDir, safeSource, DEFAULT_SCHEDULE);
-    saveRuns(vaultDir, []);
+    const safeVault = resolveSafeNewDir(vaultDir);
+    if (!safeVault) throw new BackupError('invalid-input', 'Pasta do cofre inválida.');
+    const header = createVault(safeVault, name, password);
+    saveConfig(safeVault, safeSource, DEFAULT_SCHEDULE);
+    saveRuns(safeVault, []);
     return header;
   });
 
   ipcMain.handle('vault:open', (_event, request: unknown) => {
     const parsed = (request ?? {}) as { vaultDir?: unknown; password?: unknown; sourceDir?: unknown };
-    if (typeof parsed.vaultDir !== 'string' || typeof parsed.password !== 'string' || typeof parsed.sourceDir !== 'string') {
+    if (typeof safeVault !== 'string' || typeof parsed.password !== 'string' || typeof parsed.sourceDir !== 'string') {
       throw new BackupError('invalid-input', 'Dados de abertura do cofre inválidos.');
     }
     if (parsed.password.length < 12) {
@@ -208,51 +218,52 @@ function registerIpc(): void {
     }
     const safeSource = resolveSafeDir(parsed.sourceDir);
     if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
-    const header = openVault(parsed.vaultDir);
+    const safeVault = resolveSafeDir(safeVault);
+    if (!safeVault) throw new BackupError('invalid-input', 'Pasta do cofre inválida.');
+    const header = openVault(safeVault);
     // Prova da senha: se já existe versão, decifrar o manifesto mais
     // recente — senha errada falha aqui (tag GCM), antes de qualquer
     // operação. Com zero versões não há o que decifrar: a senha só é
     // provada no primeiro backup (não há verificador de senha gravado,
     // por decisão — um verificador seria um oráculo de força bruta).
-    const versions = listVersions(parsed.vaultDir);
+    const versions = listVersions(safeVault);
     if (versions.length > 0) {
-      readManifest(parsed.vaultDir, header, parsed.password, versions[versions.length - 1]);
+      readManifest(safeVault, header, parsed.password, versions[versions.length - 1]);
     }
-    const config = loadConfig(parsed.vaultDir);
+    const config = loadConfig(safeVault);
     const vault: OpenVault = {
       header,
-      vaultDir: parsed.vaultDir,
+      vaultDir: safeVault,
       sourceDir: safeSource,
       password: parsed.password,
       schedule: config.schedule,
-      runs: loadRuns(parsed.vaultDir),
+      runs: loadRuns(safeVault),
       nextDue: null,
     };
     vault.nextDue = nextRun(vault.schedule, new Date());
-    saveConfig(parsed.vaultDir, safeSource, vault.schedule);
-    openVaults.set(parsed.vaultDir, vault);
+    saveConfig(safeVault, safeSource, vault.schedule);
+    openVaults.set(safeVault, vault);
     return toSummary(vault);
   });
 
   ipcMain.handle('vault:get', (_event, vaultDir: unknown) => {
     if (typeof vaultDir !== 'string') return null;
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     return vault ? toSummary(vault) : null;
   });
 
   ipcMain.handle('vault:close', (_event, vaultDir: unknown) => {
     if (typeof vaultDir !== 'string') return false;
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     if (!vault) return false;
-    // Apaga a senha da memória: fechar o cofre é fechar a sessão.
     vault.password = '';
-    openVaults.delete(vaultDir);
+    openVaults.delete(vault.vaultDir);
     return true;
   });
 
   ipcMain.handle('backup:run', async (_event, vaultDir: unknown) => {
     if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de rodar o backup.');
     const { manifest, run } = await runBackup(
       vault.sourceDir,
@@ -271,22 +282,22 @@ function registerIpc(): void {
 
   ipcMain.handle('backup:manifests', (_event, vaultDir: unknown) => {
     if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de listar as versões.');
     const manifests: Manifest[] = [];
-    for (const version of listVersions(vaultDir)) {
-      manifests.push(readManifest(vaultDir, vault.header, vault.password, version));
+    for (const version of listVersions(vault.vaultDir)) {
+      manifests.push(readManifest(vault.vaultDir, vault.header, vault.password, version));
     }
     return manifests;
   });
 
   ipcMain.handle('backup:verify', async (_event, vaultDir: unknown, version: unknown) => {
-    if (typeof vaultDir !== 'string' || typeof version !== 'number') {
+    if (typeof vaultDir !== 'string' || typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
       throw new BackupError('invalid-input', 'Dados de verificação inválidos.');
     }
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de verificar.');
-    return verifyVersionOnDisk(vaultDir, vault.header, vault.password, version);
+    return verifyVersionOnDisk(vault.vaultDir, vault.header, vault.password, version);
   });
 
   ipcMain.handle('backup:restore', async (_event, request: unknown) => {
@@ -299,9 +310,9 @@ function registerIpc(): void {
     if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
     const safeTarget = resolveSafeDir(targetDir);
     if (!safeTarget) throw new BackupError('invalid-input', 'Pasta de destino inválida.');
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de restaurar.');
-    return restoreVersion(vaultDir, vault.header, vault.password, version, safeTarget, overwrite);
+    return restoreVersion(vault.vaultDir, vault.header, vault.password, version, safeTarget, overwrite);
   });
 
   ipcMain.handle('schedule:set', (_event, vaultDir: unknown, schedule: unknown) => {
@@ -310,27 +321,35 @@ function registerIpc(): void {
     if (!parsed.success) {
       throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Agendamento inválido.');
     }
-    const vault = openVaults.get(vaultDir);
+    const vault = getOpenVault(vaultDir);
     if (!vault) throw new BackupError('vault-locked', 'Abra o cofre antes de configurar o agendamento.');
     vault.schedule = parsed.data;
     vault.nextDue = nextRun(parsed.data, new Date());
-    saveConfig(vaultDir, vault.sourceDir, parsed.data);
+    saveConfig(vault.vaultDir, vault.sourceDir, parsed.data);
     return parsed.data;
   });
 
+  // Auditoria 12/12 (bloqueante): sem cofre aberto, o renderer escrevia/
+  // apagava schedule-key.b64 em qualquer pasta. Agora exige cofre aberto
+  // e a senha tem que ser a do cofre aberto; o caminho é o do cofre.
   ipcMain.handle('schedule:store-password', (_event, vaultDir: unknown, password: unknown) => {
     if (typeof vaultDir !== 'string' || typeof password !== 'string' || password.length < 12) {
       throw new BackupError('invalid-input', 'Senha inválida para o agendamento.');
     }
+    const vault = getOpenVault(vaultDir);
+    if (!vault || !vault.password || password !== vault.password) {
+      throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de guardar a senha do agendamento.');
+    }
     if (!safeStorage.isEncryptionAvailable()) return false;
     const encrypted = safeStorage.encryptString(password);
-    writeFileSync(scheduleKeyPath(vaultDir), encrypted.toString('base64'), 'utf-8');
+    writeFileSync(scheduleKeyPath(vault.vaultDir), encrypted.toString('base64'), 'utf-8');
     return true;
   });
 
   ipcMain.handle('schedule:clear-password', (_event, vaultDir: unknown) => {
-    if (typeof vaultDir !== 'string') return false;
-    rmSync(scheduleKeyPath(vaultDir), { force: true });
+    const vault = getOpenVault(vaultDir);
+    if (!vault) return false;
+    rmSync(scheduleKeyPath(vault.vaultDir), { force: true });
     return true;
   });
 

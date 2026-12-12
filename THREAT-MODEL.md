@@ -248,3 +248,6 @@ exceções: são advisories que o próprio GitHub retirou.
 | Data | O quê | Resultado |
 | ---- | ----- | --------- |
 | 2026-12-11 | Auditoria pré-publicação (criação): baseline A1–A51 + D1–D5, teste adversário (`docs/TESTE-ADVERSARIO.md`), console silencioso por leitura real (0 mensagens) | Ver relatório final do lote 11/12 |
+
+## Auditoria 12/12 (passadas 3/4)
+Arquivo vazio (blob de 28 bytes) restaura/verifica. Symlink resolvido por `realpath` (cadeia a→b→fora excluída), inodes visitados contra loop de ancestral e teto de arquivos durante a varredura. IPC de senha do agendamento exige cofre aberto e a senha dele; `vault:create`/`vault:open` normalizam o caminho no main. Restauração recusa pai symlink e remove link de destino em vez de escrever no alvo; decifragem vai para tmp e só renomeia após a tag GCM fechar (plaintext parcial nunca chega ao destino; durante a decifragem existe tmp irmão no staging, apagado em falha — resíduo aceito e documentado). Cabeçalho validado por schema completo (sal ≥16 bytes, iterações honradas com piso de 600 mil). Trava por cofre, tmp exclusivo com nome aleatório, fsync antes do rename, re-hash antes de cifrar (TOCTOU) e teto de tamanho do manifesto.

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, join } from 'node:path';
 import { newSalt, toBase64 } from '../src/lib/crypto';
 import { BackupError, type VaultHeader } from '../src/lib/types';
+import { vaultHeaderSchema } from '../src/lib/validate';
 import { vaultPaths } from './engine';
 
 export interface VaultInfo {
@@ -88,13 +89,22 @@ export function openVault(vaultDir: string): VaultHeader {
   if (!existsSync(paths.header)) {
     throw new BackupError('not-a-vault', 'Esta pasta não é um cofre do Backup Guard.');
   }
+  let parsed: unknown;
   try {
-    const header = JSON.parse(readFileSync(paths.header, 'utf-8')) as VaultHeader;
-    if (header.format !== 'backup-guard-vault/1' || typeof header.vaultId !== 'string') {
-      throw new Error('formato inválido');
-    }
-    return header;
+    parsed = JSON.parse(readFileSync(paths.header, 'utf-8'));
   } catch {
     throw new BackupError('corrupt-header', 'Cabeçalho do cofre ilegível — o cofre pode estar corrompido.');
   }
+  // Validação completa do cabeçalho (auditoria 12/12): kdf ausente, sal
+  // curto ou iterações abaixo do piso são erro tratado, nunca TypeError
+  // cru vazando ao renderer nem downgrade silencioso.
+  const result = vaultHeaderSchema.safeParse(parsed);
+  if (!result.success) {
+    throw new BackupError('corrupt-header', 'Cabeçalho do cofre inválido — o cofre pode estar corrompido.');
+  }
+  const salt = Buffer.from(result.data.kdf.saltB64, 'base64');
+  if (salt.length < 16) {
+    throw new BackupError('corrupt-header', 'Cabeçalho do cofre inválido: sal curto demais.');
+  }
+  return result.data as VaultHeader;
 }
