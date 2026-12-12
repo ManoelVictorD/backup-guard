@@ -210,7 +210,7 @@ function registerIpc(): void {
 
   ipcMain.handle('vault:open', (_event, request: unknown) => {
     const parsed = (request ?? {}) as { vaultDir?: unknown; password?: unknown; sourceDir?: unknown };
-    if (typeof safeVault !== 'string' || typeof parsed.password !== 'string' || typeof parsed.sourceDir !== 'string') {
+    if (typeof parsed.vaultDir !== 'string' || typeof parsed.password !== 'string' || typeof parsed.sourceDir !== 'string') {
       throw new BackupError('invalid-input', 'Dados de abertura do cofre inválidos.');
     }
     if (parsed.password.length < 12) {
@@ -218,7 +218,7 @@ function registerIpc(): void {
     }
     const safeSource = resolveSafeDir(parsed.sourceDir);
     if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
-    const safeVault = resolveSafeDir(safeVault);
+    const safeVault = resolveSafeDir(parsed.vaultDir);
     if (!safeVault) throw new BackupError('invalid-input', 'Pasta do cofre inválida.');
     const header = openVault(safeVault);
     // Prova da senha: se já existe versão, decifrar o manifesto mais
