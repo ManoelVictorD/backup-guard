@@ -37,7 +37,7 @@ export function isSafeRelativePath(path: string): boolean {
   }
   const segments = path.split('/');
   for (const segment of segments) {
-    if (segment === '' || segment === '.' || segment === '..') return false;
+    if (segment === '' || segment === '.' || segment.includes('..')) return false;
     // Windows: ADS (arquivo:stream), nomes reservados (CON, PRN, AUX, NUL,
     // COM1-9, LPT1-9) e segmento terminando em ponto/espaço são armadilhas
     // de restauração — recusados em qualquer plataforma (auditoria 12/12).
