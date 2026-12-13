@@ -23,6 +23,7 @@ import {
   createWriteStream,
   existsSync,
   fsyncSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -147,23 +148,20 @@ async function encryptFile(key: Buffer, sourcePath: string, destPath: string): P
 
 /** Decifra um blob para o destino, verificando a tag GCM. Falha se adulterado. */
 async function decryptFile(key: Buffer, sourcePath: string, destPath: string): Promise<void> {
-  const stat = statSync(sourcePath);
+  // Abre uma vez; tamanho, IV, tag e stream vêm do mesmo fd — sem
+  // janela TOCTOU entre stat e leitura (CodeQL js/file-system-race).
+  const fd = openSync(sourcePath, 'r');
+  const stat = fstatSync(fd);
   // Arquivo vazio: blob tem exatamente IV+tag (28 bytes) e é VÁLIDO —
   // o `<=` antigo recusava a restauração inteira por um arquivo vazio.
   if (stat.size < IV_BYTES + 16) {
+    closeSync(fd);
     throw new BackupError('invalid-blob', 'Blob cifrado inválido: curto demais.');
   }
-  const fd = openSync(sourcePath, 'r');
-  let iv: Buffer;
-  let tag: Buffer;
-  try {
-    iv = Buffer.alloc(IV_BYTES);
-    readSync(fd, iv, 0, IV_BYTES, 0);
-    tag = Buffer.alloc(16);
-    readSync(fd, tag, 0, 16, stat.size - 16);
-  } finally {
-    closeSync(fd);
-  }
+  const iv = Buffer.alloc(IV_BYTES);
+  readSync(fd, iv, 0, IV_BYTES, 0);
+  const tag = Buffer.alloc(16);
+  readSync(fd, tag, 0, 16, stat.size - 16);
   const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   // Decifra para tmp irmão e só renomeia após a tag fechar: destino nunca
@@ -173,15 +171,17 @@ async function decryptFile(key: Buffer, sourcePath: string, destPath: string): P
     if (stat.size === IV_BYTES + 16) {
       const plain = Buffer.concat([decipher.update(Buffer.alloc(0)), decipher.final()]);
       writeFileSync(tmp, plain, { flag: 'wx' });
+      closeSync(fd);
     } else {
       await pipeline(
-        createReadStream(sourcePath, { start: IV_BYTES, end: stat.size - 17 }),
+        createReadStream('', { fd, start: IV_BYTES, end: stat.size - 17, autoClose: true }),
         decipher,
         createWriteStream(tmp, { flags: 'wx' }),
       );
     }
     renameSync(tmp, destPath);
   } catch (err) {
+    try { closeSync(fd); } catch { /* fd já fechado pelo stream */ }
     rmSync(tmp, { force: true });
     throw err;
   }
@@ -313,10 +313,20 @@ export function readManifest(vaultDir: string, header: VaultHeader, password: st
   const path = manifestPath(vaultDir, version);
   // Teto de tamanho antes de ler: manifesto gigante/adulterado não é
   // carregado inteiro na memória sem limite.
-  if (!existsSync(path) || statSync(path).size > 64 * 1024 * 1024) {
+  let packed: Buffer;
+  try {
+    // Mesmo fd para tamanho e leitura: sem TOCTOU (js/file-system-race).
+    const fd = openSync(path, 'r');
+    try {
+      if (fstatSync(fd).size > 64 * 1024 * 1024) {
+        throw new BackupError('invalid-manifest', 'Manifesto ausente ou grande demais.');
+      }
+      packed = readFileSync(fd);
+    } finally { closeSync(fd); }
+  } catch (err) {
+    if (err instanceof BackupError) throw err;
     throw new BackupError('invalid-manifest', 'Manifesto ausente ou grande demais.');
   }
-  const packed = readFileSync(path);
   if (packed.length <= IV_BYTES + 16) {
     throw new BackupError('invalid-manifest', 'Manifesto cifrado inválido.');
   }
