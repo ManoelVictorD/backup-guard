@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   decryptBytes,
   deriveKey,
+  deriveKeyFromHeader,
+  KDF_ITERATIONS,
   encryptBytes,
   fromBase64,
   newSalt,
@@ -137,5 +139,32 @@ describe('auditoria 12/12 — arquivo vazio', () => {
     const packed = await encryptBytes(key, new Uint8Array(0));
     expect(packed.length).toBe(28);
     expect(await decryptBytes(key, packed)).toEqual(new Uint8Array(0));
+  });
+});
+
+describe('auditoria 14/12 — KDF web lê as iterações do cabeçalho', () => {
+  it('iterações do header são honradas (chave difere da padrão)', async () => {
+    const salt = newSalt();
+    const header = {
+      kdf: { algo: 'PBKDF2-SHA-512', iterations: KDF_ITERATIONS + 1, saltB64: toBase64(salt) },
+    };
+    const fromHeader = await deriveKeyFromHeader(PASSWORD, header);
+    const standard = await deriveKey(PASSWORD, salt);
+    const packed = await encryptBytes(fromHeader, utf8Encode('segredo'));
+    await expect(decryptBytes(standard, packed)).rejects.toThrow();
+    expect(utf8Decode(await decryptBytes(fromHeader, packed))).toBe('segredo');
+  });
+
+  it('header abaixo do piso ou acima do teto é recusado (sem downgrade/DoS)', async () => {
+    const saltB64 = toBase64(newSalt());
+    await expect(
+      deriveKeyFromHeader(PASSWORD, { kdf: { algo: 'PBKDF2-SHA-512', iterations: 1_000, saltB64 } }),
+    ).rejects.toThrow(/Iterações do KDF/);
+    await expect(
+      deriveKeyFromHeader(PASSWORD, { kdf: { algo: 'PBKDF2-SHA-512', iterations: 99_000_000, saltB64 } }),
+    ).rejects.toThrow(/Iterações do KDF/);
+    await expect(
+      deriveKeyFromHeader(PASSWORD, { kdf: { algo: 'PBKDF2-SHA-1', iterations: KDF_ITERATIONS, saltB64 } }),
+    ).rejects.toThrow(/algoritmo de KDF/);
   });
 });

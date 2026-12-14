@@ -3,6 +3,17 @@
 Todas as mudanças relevantes deste projeto, em ordem cronológica inversa.
 Formato: `tipo(escopo): descrição` (commits convencionais).
 
+## Não lançado — segurança (auditoria quíntupla 14/12/2026)
+
+- Verificador de senha no cabeçalho: cofre vazio prova a senha na
+  abertura; cofres antigos sem verificador continuam abrindo e ganham
+  um na primeira abertura provada.
+- Instância única do Electron + trava por cofre em disco; handlers de
+  navegação/janela/permissões negando por padrão.
+- Staging de restauração e temporário de verificação com nome
+  aleatório exclusivo (sem colisão com o manifesto nem symlink plantado).
+- KDF da demo web honra as iterações do cabeçalho (piso e teto impostos).
+
 ## [1.0.0] — 2026-12-11
 
 Primeira versão pública (lote noturno de 11/12/2026).

@@ -41,7 +41,7 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { dirname, join, resolve, sep } from 'node:path';
 import { buildManifest, isSafeRelativePath, planBackup, validateManifest, verifyVersion } from '../src/lib/backup';
-import { KDF_ITERATIONS } from '../src/lib/crypto';
+import { KDF_ITERATIONS, KDF_ITERATIONS_MAX } from '../src/lib/crypto';
 import {
   BackupError,
   MAX_FILE_BYTES,
@@ -68,9 +68,52 @@ function deriveKeyNode(password: string, header: VaultHeader): Buffer {
     throw new BackupError('corrupt-header', 'Cabeçalho do cofre inválido: sal curto demais.');
   }
   // Iterações do cabeçalho são honradas (validadas na abertura: nunca
-  // abaixo do piso de 600 mil — sem downgrade silencioso).
-  const iterations = Math.max(KDF_ITERATIONS, Math.floor(header.kdf.iterations) || KDF_ITERATIONS);
+  // abaixo do piso de 600 mil — sem downgrade silencioso; acima do
+  // teto é erro tratado, não DoS de CPU na abertura).
+  const iterations = Math.floor(header.kdf.iterations) || KDF_ITERATIONS;
+  if (iterations < KDF_ITERATIONS || iterations > KDF_ITERATIONS_MAX) {
+    throw new BackupError('corrupt-header', 'Cabeçalho do cofre inválido: iterações do KDF fora da faixa.');
+  }
   return pbkdf2Sync(password, salt, iterations, 32, 'sha512');
+}
+
+const VERIFIER_PLAINTEXT_PREFIX = 'backup-guard-verifier/1:';
+
+/** Cria o verificador de senha do cabeçalho (constante + vaultId
+ * cifrados com a chave derivada). Ver VaultHeader.verifier. */
+export function createPasswordVerifier(header: VaultHeader, password: string): string {
+  const key = deriveKeyNode(password, header);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const plaintext = Buffer.from(`${VERIFIER_PLAINTEXT_PREFIX}${header.vaultId}`, 'utf-8');
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  return Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString('base64');
+}
+
+/** Prova a senha contra o verificador. Sem verificador devolve false
+ * (quem chama decide a migração); senha errada/adulteração = false,
+ * nunca exceção crua nem sucesso parcial. */
+export function verifyPassword(header: VaultHeader, password: string): boolean {
+  if (!header.verifier || header.verifier.algo !== 'AES-256-GCM') return false;
+  let packed: Buffer;
+  try {
+    packed = Buffer.from(header.verifier.dataB64, 'base64');
+  } catch {
+    return false;
+  }
+  if (packed.length < IV_BYTES + 16 || packed.length > 512) return false;
+  try {
+    const key = deriveKeyNode(password, header);
+    const decipher = createDecipheriv('aes-256-gcm', key, packed.subarray(0, IV_BYTES), { authTagLength: 16 });
+    decipher.setAuthTag(packed.subarray(packed.length - 16));
+    const plaintext = Buffer.concat([
+      decipher.update(packed.subarray(IV_BYTES, packed.length - 16)),
+      decipher.final(),
+    ]);
+    return plaintext.toString('utf-8') === `${VERIFIER_PLAINTEXT_PREFIX}${header.vaultId}`;
+  } catch {
+    return false;
+  }
 }
 
 /** Trava por cofre: backup manual e agendado nunca disputam versão/tmp. */
@@ -484,13 +527,25 @@ async function restoreVersionInner(
   const absoluteTarget = realpathSync(resolve(targetDir));
 
   // Fase 1 — verificar tudo num diretório temporário dentro do destino.
-  const staging = join(absoluteTarget, '.backup-guard-restore');
-  // Staging pré-plantado como symlink nunca é seguido/apagado através dele.
-  try {
-    if (lstatSync(staging).isSymbolicLink()) rmSync(staging, { force: true });
-  } catch { /* não existe: ok */ }
-  rmSync(staging, { recursive: true, force: true });
-  mkdirSync(staging, { recursive: true });
+  // Nome ALEATÓRIO e exclusivo (auditoria 14/12): o staging fixo antigo
+  // colidia com arquivo do próprio manifesto sob ".backup-guard-restore/"
+  // (restaurado e depois apagado no finally) e era alvo plantável como
+  // symlink. O nome sorteado também não pode colidir com o primeiro
+  // componente de nenhum caminho do manifesto.
+  const manifestRoots = new Set(manifest.files.map((file) => file.path.split('/')[0]));
+  let staging = '';
+  for (let attempt = 0; attempt < 16 && !staging; attempt += 1) {
+    const name = `.backup-guard-restore-${randomBytes(8).toString('hex')}`;
+    if (manifestRoots.has(name)) continue;
+    const candidate = join(absoluteTarget, name);
+    try {
+      mkdirSync(candidate); // exclusivo: já existe (ou symlink) = tenta outro
+      staging = candidate;
+    } catch { /* colisão: sorteia outro nome */ }
+  }
+  if (!staging) {
+    throw new BackupError('restore-failed', 'Não foi possível preparar a restauração no destino.');
+  }
   const problems: string[] = [];
   try {
     for (const file of manifest.files) {
@@ -575,9 +630,21 @@ export async function verifyVersionOnDisk(
   const manifest = readManifest(vaultDir, header, password, version);
   const key = deriveKeyNode(password, header);
   const problems: { path: string; problem: string }[] = [];
-  const tmpDir = join(vaultDir, '.verify-tmp');
-  rmSync(tmpDir, { recursive: true, force: true });
-  mkdirSync(tmpDir, { recursive: true });
+  // Diretório temporário ALEATÓRIO e exclusivo (auditoria 14/12): o
+  // ".verify-tmp" fixo podia ser pré-plantado como symlink e o rmSync
+  // recursivo apagaria através dele, fora do cofre. Nome sorteado +
+  // mkdir exclusivo: symlink plantado nunca é seguido nem apagado.
+  let tmpDir = '';
+  for (let attempt = 0; attempt < 16 && !tmpDir; attempt += 1) {
+    const candidate = join(vaultDir, `.verify-tmp-${randomBytes(8).toString('hex')}`);
+    try {
+      mkdirSync(candidate);
+      tmpDir = candidate;
+    } catch { /* colisão: sorteia outro nome */ }
+  }
+  if (!tmpDir) {
+    throw new BackupError('verify-failed', 'Não foi possível preparar a verificação no cofre.');
+  }
   try {
     const hashes = new Map<string, string>();
     for (const file of manifest.files) {

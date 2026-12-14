@@ -41,6 +41,13 @@ export const vaultHeaderSchema = z.object({
     saltB64: z.string().min(20).max(64),
   }),
   name: vaultNameSchema,
+  verifier: z
+    .object({
+      algo: z.literal('AES-256-GCM'),
+      // IV(12) + ciphertext + tag(16) em base64; teto folgado, sem lixo.
+      dataB64: z.string().min(40).max(512).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    })
+    .optional(),
 });
 
 export const vaultConfigSchema = z.object({

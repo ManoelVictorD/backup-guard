@@ -11,9 +11,10 @@ import {
   readManifest,
   restoreVersion,
   runBackup,
+  verifyPassword,
   verifyVersionOnDisk,
 } from '../../../electron/engine';
-import { createVault, openVault } from '../../../electron/vault';
+import { createVault, openVault, provePasswordAndMigrate } from '../../../electron/vault';
 import type { VaultHeader } from '../types';
 
 const PASSWORD = 'SenhaForte-Disco-2026!';
@@ -215,5 +216,62 @@ describe('auditoria 12/12 — regressões do motor de disco', () => {
   it('versão inválida é erro tratado, sem caminho interno', async () => {
     await expect(verifyVersionOnDisk(vaultDir, header, PASSWORD, Number.NaN)).rejects.toThrow(/Versão inválida/);
     await expect(restoreVersion(vaultDir, header, PASSWORD, -1, join(base, 'x'), false)).rejects.toThrow(/Versão inválida/);
+  });
+});
+
+describe('auditoria 14/12 — verificador de senha, staging e verify-tmp', () => {
+  it('cofre vazio prova a senha: errada não abre, certa abre', () => {
+    expect(header.verifier?.algo).toBe('AES-256-GCM');
+    expect(verifyPassword(header, PASSWORD)).toBe(true);
+    expect(verifyPassword(header, 'SenhaErrada-Forte-99!')).toBe(false);
+    expect(() => provePasswordAndMigrate(vaultDir, header, 'SenhaErrada-Forte-99!')).toThrow(/Senha errada/);
+    expect(provePasswordAndMigrate(vaultDir, header, PASSWORD).vaultId).toBe(header.vaultId);
+  });
+
+  it('cofre antigo vazio sem verificador continua abrindo e ganha verificador', () => {
+    const legacy = { ...header } as Partial<VaultHeader>;
+    delete legacy.verifier;
+    writeFileSync(join(vaultDir, 'vault.json'), JSON.stringify(legacy, null, 2));
+    const opened = openVault(vaultDir);
+    expect(opened.verifier).toBeUndefined();
+    const migrated = provePasswordAndMigrate(vaultDir, opened, PASSWORD);
+    expect(migrated.verifier?.algo).toBe('AES-256-GCM');
+    // Gravado em disco e provando daí em diante.
+    const onDisk = openVault(vaultDir);
+    expect(onDisk.verifier?.dataB64).toBe(migrated.verifier?.dataB64);
+    expect(() => provePasswordAndMigrate(vaultDir, onDisk, 'SenhaErrada-Forte-99!')).toThrow(/Senha errada/);
+  });
+
+  it('cofre antigo com versão: senha errada não ganha verificador; certa migra', async () => {
+    await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    const legacy = { ...header } as Partial<VaultHeader>;
+    delete legacy.verifier;
+    writeFileSync(join(vaultDir, 'vault.json'), JSON.stringify(legacy, null, 2));
+    const opened = openVault(vaultDir);
+    expect(() => provePasswordAndMigrate(vaultDir, opened, 'SenhaErrada-Forte-99!')).toThrow();
+    expect(openVault(vaultDir).verifier).toBeUndefined();
+    const migrated = provePasswordAndMigrate(vaultDir, opened, PASSWORD);
+    expect(migrated.verifier?.algo).toBe('AES-256-GCM');
+    expect(verifyPassword(openVault(vaultDir), PASSWORD)).toBe(true);
+  });
+
+  it('restore não apaga arquivo sob .backup-guard-restore/ do manifesto', async () => {
+    mkdirSync(join(sourceDir, '.backup-guard-restore'), { recursive: true });
+    writeFileSync(join(sourceDir, '.backup-guard-restore', 'keep.txt'), 'não apagar\n');
+    await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    const target = join(base, 'restaurado');
+    await restoreVersion(vaultDir, header, PASSWORD, 1, target, false);
+    expect(readFileSync(join(target, '.backup-guard-restore', 'keep.txt'), 'utf-8')).toBe('não apagar\n');
+  });
+
+  it('verify com .verify-tmp plantado como symlink não apaga fora do cofre', async () => {
+    await runBackup(sourceDir, vaultDir, header, PASSWORD);
+    const outside = join(base, 'fora-verify');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'sentinela.txt'), 'intacto\n');
+    symlinkSync(outside, join(vaultDir, '.verify-tmp'));
+    expect(await verifyVersionOnDisk(vaultDir, header, PASSWORD, 1)).toEqual([]);
+    expect(readFileSync(join(outside, 'sentinela.txt'), 'utf-8')).toBe('intacto\n');
+    expect(existsSync(join(vaultDir, '.verify-tmp'))).toBe(true);
   });
 });

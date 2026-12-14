@@ -49,8 +49,14 @@ abre o cofre — nem o autor do programa.
 - **Controles:** PBKDF2-SHA-512 com **600.000 iterações** (cada tentativa
   custa ~0,4 s de CPU); senha mínima de **12 caracteres** (exigida na criação
   e na abertura, com medidor de força na interface); sal aleatório de 16
-  bytes por cofre; **nenhum verificador de senha gravado** — testar uma
-  senha exige decifrar um manifesto inteiro (não há oráculo barato).
+  bytes por cofre; **verificador de senha gravado desde a criação**
+  (constante conhecida cifrada com a chave derivada, auditoria 14/12) —
+  prova a senha mesmo com zero versões, para erro de digitação não
+  virar a senha do primeiro backup. Não é oráculo barato: testar uma
+  senha continua custando o PBKDF2 inteiro, como já custava decifrar
+  um manifesto. Cofre antigo sem verificador continua abrindo e ganha
+  um na primeira abertura provada (com versões, a prova é o manifesto;
+  vazio legado aceita a senha digitada uma vez — residual abaixo).
 - **Residual:** senha fraca (ex.: `senha12345678`) continua quebrável. A
   interface exige 12+ caracteres e mostra o medidor, mas não pode impedir
   uma senha fraca que cumpre o mínimo. Documentado no README e na aba "Como
@@ -225,6 +231,9 @@ abre o cofre — nem o autor do programa.
 2. **Ransomware cifra o cofre junto** (§4.5): sem cópia externa, não há recuperação. Mitigação: documentação explícita + cofre como pasta copiável.
 3. **Instaladores sem assinatura por certificado** (D5): não há certificado de assinatura de código; o SO vai avisar na instalação. Mitigação: instaladores gerados só pelo CI, a partir do commit do `main`.
 4. **Chaveiro indisponível no Linux sem Secret Service** (§4.4): o agendamento com app fechado fica indisponível. Mitigação: fail-closed + aviso na interface (nunca fallback em claro).
+5. **Metadados em claro no cofre** (auditoria 14/12): blobs são nomeados pelo SHA-256 do conteúdo em claro — quem lê a pasta sem a senha pode confirmar a presença de um arquivo conhecido e a igualdade entre arquivos, mas não o conteúdo nem os nomes (manifesto cifrado). `config.json` guarda a pasta de origem e o agendamento em claro; `runs.json`, histórico/estatísticas/erros. Renomear blobs por HMAC com a chave do cofre quebraria o formato/dedupe de cofres existentes e exige migração com reescrita de manifestos — NÃO feito nesta correção para não arriscar o backup de ninguém; fica como limite declarado e decisão de formato futura, com migração segura e testada.
+6. **Cofre legado vazio sem verificador**: na primeira abertura após a atualização não há o que provar; a senha digitada é aceita uma vez e gravada como verificador. Daí em diante a prova é exigida.
+7. **Duas instâncias**: instância única do Electron + trava por cofre em disco (`.backup-guard.lock`, criação exclusiva, trava órfã de processo morto é reclamada). Residual: reutilização de pid pelo SO após crash pode recusar a abertura com erro claro — nunca há escrita dupla silenciosa.
 
 ## 8. Plano de resposta a incidente (baseline A26)
 

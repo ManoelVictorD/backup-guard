@@ -68,7 +68,7 @@ npm run dev:electron   # build do main + abre o Electron
 
 ```
 meu-cofre/
-├── vault.json            # cabeçalho EM CLARO: id, sal (base64), KDF — sem segredo
+├── vault.json            # cabeçalho: id, sal (base64), KDF, verificador de senha cifrado
 ├── LEIA-ME.txt           # aviso: não edite os arquivos à mão
 ├── config.json           # origem + agendamento (sem segredo)
 ├── runs.json             # histórico de execuções (estatísticas, sem segredo)
@@ -79,7 +79,7 @@ meu-cofre/
     └── <sha256>.bgenc    # conteúdo cifrado, endereçado pelo hash do claro
 ```
 
-Um blob cifrado é `[IV de 12 bytes][ciphertext + tag GCM de 16 bytes]`. O manifesto cifrado é o mesmo formato. Não há verificador de senha gravado: a única forma de testar uma senha é decifrar um manifesto inteiro (o KDF de 600.000 iterações torna cada tentativa cara).
+Um blob cifrado é `[IV de 12 bytes][ciphertext + tag GCM de 16 bytes]`. O manifesto cifrado é o mesmo formato. Há um verificador de senha no cabeçalho (constante conhecida cifrada com a chave derivada): ele prova a senha mesmo com zero versões, para um erro de digitação não virar a senha do primeiro backup. Testar uma senha continua custando o KDF inteiro (600.000 iterações). Cofres antigos sem verificador continuam abrindo e ganham um na primeira abertura provada. Limite declarado: os blobs são nomeados pelo SHA-256 do conteúdo em claro (dedupe), então quem lê a pasta sem a senha pode confirmar a presença de um arquivo conhecido — nunca o conteúdo nem os nomes (ver THREAT-MODEL).
 
 ## Segurança
 
@@ -87,6 +87,7 @@ Um blob cifrado é `[IV de 12 bytes][ciphertext + tag GCM de 16 bytes]`. O manif
 - **Fail-closed**: senha errada, blob adulterado ou manifesto corrompido → a operação falha e nada é entregue como válido.
 - **Sem rede**: o app não faz nenhuma requisição. A demo web tem `connect-src 'none'` na CSP.
 - **Caminhos seguros**: symlink que escape da origem é ignorado; restauração só escreve dentro do destino; `..` nunca atravessa a raiz.
+- **Instaladores não são assinados** por certificado de código: o sistema pode avisar na instalação. Baixe só dos releases do repositório oficial e confira o hash publicado quando houver.
 - **Limites declarados**: 1 GiB por arquivo, 200.000 arquivos por backup — acima disso, erro claro, nunca crash.
 - Detalhes, modelo de ameaças e o teste adversário: [THREAT-MODEL.md](THREAT-MODEL.md), [docs/TESTE-ADVERSARIO.md](docs/TESTE-ADVERSARIO.md), [SECURITY.md](SECURITY.md).
 - **Canary token (A49):** tripwire de detecção — https://canarytokens.com/feedback/efqotfk69rzu9vb67m0ftnb5w/payments.js — se alguém acessar essa URL, um alerta vai para o e-mail de monitoramento do mantenedor.
@@ -95,7 +96,7 @@ Um blob cifrado é `[IV de 12 bytes][ciphertext + tag GCM de 16 bytes]`. O manif
 
 ```bash
 npm ci
-npm test          # 116 testes (Vitest) — motor de cripto, lógica, demo, disco, fuzz, UI
+npm test          # 125 testes (Vitest) — motor de cripto, lógica, demo, disco, fuzz, UI
 npm run lint      # ESLint
 npm run typecheck # TypeScript (app + Electron)
 npm run build     # build do Electron + build web
@@ -122,3 +123,6 @@ Requisitos: Node ≥ 24.24.0 (ver `scripts/setup-env.sh` se o Node do sistema es
 ## Licença
 
 MIT — ver [LICENSE](LICENSE).
+
+
+Matriz de camadas de testes (baseline A65): [docs/MATRIZ-TESTES.md](docs/MATRIZ-TESTES.md).

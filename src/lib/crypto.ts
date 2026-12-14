@@ -13,6 +13,8 @@
 // como se estivesse certo (fail-closed, baseline A10/A30).
 
 export const KDF_ITERATIONS = 600_000;
+/** Teto de iterações aceito de um cabeçalho (anti-DoS na abertura). */
+export const KDF_ITERATIONS_MAX = 2_000_000;
 export const KDF_HASH = 'SHA-512';
 export const SALT_BYTES = 16;
 export const IV_BYTES = 12;
@@ -37,8 +39,19 @@ export function newSalt(): Uint8Array {
   return randomBytes(SALT_BYTES);
 }
 
-/** Deriva a chave do cofre a partir da senha e do sal. */
-export async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+/** Deriva a chave do cofre a partir da senha e do sal.
+ * `iterations` vem do cabeçalho do cofre (auditoria 14/12: a web
+ * ignorava o header e derivava sempre 600 mil — cofre futuro com mais
+ * iterações não abriria na demo). Piso e teto são impostos aqui:
+ * abaixo do piso é downgrade, acima do teto é DoS na abertura. */
+export async function deriveKey(
+  password: string,
+  salt: Uint8Array,
+  iterations: number = KDF_ITERATIONS,
+): Promise<CryptoKey> {
+  if (!Number.isInteger(iterations) || iterations < KDF_ITERATIONS || iterations > KDF_ITERATIONS_MAX) {
+    throw new Error('Iterações do KDF inválidas no cabeçalho do cofre.');
+  }
   if (typeof password !== 'string' || password.length < 12) {
     throw new Error('A senha do cofre precisa ter ao menos 12 caracteres.');
   }
@@ -53,7 +66,7 @@ export async function deriveKey(password: string, salt: Uint8Array): Promise<Cry
     ['deriveKey'],
   );
   return subtle().deriveKey(
-    { name: 'PBKDF2', salt: salt as BufferSource, iterations: KDF_ITERATIONS, hash: KDF_HASH },
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: KDF_HASH },
     base,
     { name: 'AES-GCM', length: KEY_BITS },
     false,
@@ -132,4 +145,17 @@ export function passwordStrength(password: string): { score: number; label: stri
   else tips.push('Inclua números e símbolos.');
   const labels = ['Muito fraca', 'Fraca', 'Razoável', 'Forte', 'Muito forte'];
   return { score, label: labels[score] ?? 'Fraca', tips };
+}
+
+/** Deriva a chave honrando os parâmetros do cabeçalho do cofre
+ * (algo, iterações e sal) — o caminho que a demo web deve usar ao
+ * abrir um cofre existente, em vez de assumir os padrões atuais. */
+export async function deriveKeyFromHeader(
+  password: string,
+  header: { kdf: { algo: string; iterations: number; saltB64: string } },
+): Promise<CryptoKey> {
+  if (!header || !header.kdf || header.kdf.algo !== 'PBKDF2-SHA-512') {
+    throw new Error('Cabeçalho do cofre inválido: algoritmo de KDF desconhecido.');
+  }
+  return deriveKey(password, fromBase64(header.kdf.saltB64), header.kdf.iterations);
 }

@@ -11,13 +11,13 @@
 //   fica indisponível e a interface avisa — nunca há fallback para
 //   arquivo em claro (fail-closed).
 
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { newSalt, toBase64 } from '../src/lib/crypto';
 import { BackupError, type VaultHeader } from '../src/lib/types';
 import { vaultHeaderSchema } from '../src/lib/validate';
-import { vaultPaths } from './engine';
+import { createPasswordVerifier, listVersions, readManifest, vaultPaths, verifyPassword } from './engine';
 
 export interface VaultInfo {
   vaultId: string;
@@ -54,6 +54,9 @@ export function createVault(vaultDir: string, name: string, password: string): V
     kdf: { algo: 'PBKDF2-SHA-512', iterations: 600_000, saltB64: toBase64(newSalt()) },
     name: name.trim(),
   };
+  // Verificador de senha desde a criação (auditoria 14/12): cofre vazio
+  // prova a senha na abertura — erro de digitação não vira a senha.
+  header.verifier = { algo: 'AES-256-GCM', dataB64: createPasswordVerifier(header, password) };
   mkdirSync(paths.manifestsDir, { recursive: true });
   mkdirSync(paths.objectsDir, { recursive: true });
   // Criação exclusiva ('wx'): o cabeçalho só é criado se ainda não existir —
@@ -107,4 +110,43 @@ export function openVault(vaultDir: string): VaultHeader {
     throw new BackupError('corrupt-header', 'Cabeçalho do cofre inválido: sal curto demais.');
   }
   return result.data as VaultHeader;
+}
+
+/** Grava o cabeçalho de forma atômica (tmp exclusivo + rename). */
+function writeHeaderAtomic(vaultDir: string, header: VaultHeader): void {
+  const paths = vaultPaths(vaultDir);
+  const tmp = `${paths.header}.tmp-${randomBytes(6).toString('hex')}`;
+  writeFileSync(tmp, `${JSON.stringify(header, null, 2)}\n`, { encoding: 'utf-8', flag: 'wx' });
+  renameSync(tmp, paths.header);
+}
+
+/**
+ * Prova a senha na abertura e migra cofres antigos (auditoria 14/12).
+ * - Com verificador: a senha tem que passar nele (mesmo com 0 versões).
+ * - Sem verificador, com versões: a prova é decifrar o manifesto mais
+ *   recente; provada, o cofre ganha verificador.
+ * - Sem verificador e sem versões (legado vazio): não há o que provar —
+ *   a senha digitada é aceita UMA vez e vira o verificador. Residual
+ *   honesto: nessa primeira abertura pós-atualização, um erro de
+ *   digitação ainda pode ser gravado; daí em diante, é provado.
+ * Devolve o cabeçalho (possivelmente já com verificador).
+ */
+export function provePasswordAndMigrate(vaultDir: string, header: VaultHeader, password: string): VaultHeader {
+  if (header.verifier) {
+    if (!verifyPassword(header, password)) {
+      throw new BackupError('wrong-password', 'Senha errada — o cofre não foi aberto.');
+    }
+    return header;
+  }
+  const versions = listVersions(vaultDir);
+  if (versions.length > 0) {
+    // Senha errada lança aqui e NENHUM verificador é gravado.
+    readManifest(vaultDir, header, password, versions[versions.length - 1]);
+  }
+  const migrated: VaultHeader = {
+    ...header,
+    verifier: { algo: 'AES-256-GCM', dataB64: createPasswordVerifier(header, password) },
+  };
+  writeHeaderAtomic(vaultDir, migrated);
+  return migrated;
 }

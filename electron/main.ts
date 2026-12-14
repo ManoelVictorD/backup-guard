@@ -10,7 +10,7 @@
 // aqui. A senha vive só na memória deste processo enquanto o cofre está
 // aberto; fechar o cofre (ou o app) apaga a senha da memória.
 
-import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, type WebContents } from 'electron';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nextRun } from '../src/lib/schedule';
@@ -26,7 +26,9 @@ import {
   verifyVersionOnDisk,
 } from './engine';
 import { resolveSafeDir, resolveSafeNewDir } from './paths';
-import { createVault, openVault } from './vault';
+import { createVault, openVault, provePasswordAndMigrate } from './vault';
+import { acquireVaultLock, type VaultLock } from './vault-lock';
+import { isAllowedNavigation } from './navigation';
 
 interface OpenVault {
   header: VaultHeader;
@@ -36,6 +38,7 @@ interface OpenVault {
   schedule: Schedule;
   runs: RunRecord[];
   nextDue: Date | null;
+  lock: VaultLock;
 }
 
 const openVaults = new Map<string, OpenVault>();
@@ -155,6 +158,20 @@ function scheduleTick(): void {
   }
 }
 
+const appIndexPath = join(__dirname, '..', '..', 'dist', 'index.html');
+
+/** Defesa em profundidade (auditoria 14/12): renderer local nunca
+ * navega para fora do bundle, nunca abre janela/webview. */
+function installNavigationGuards(contents: WebContents): void {
+  contents.on('will-navigate', (event, url) => {
+    if (!isAllowedNavigation(url, appIndexPath)) event.preventDefault();
+  });
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1180,
@@ -168,9 +185,11 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
     },
   });
-  mainWindow.loadFile(join(__dirname, '..', '..', 'dist', 'index.html'));
+  installNavigationGuards(mainWindow.webContents);
+  mainWindow.loadFile(appIndexPath);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -220,15 +239,26 @@ function registerIpc(): void {
     if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
     const safeVault = resolveSafeDir(parsed.vaultDir);
     if (!safeVault) throw new BackupError('invalid-input', 'Pasta do cofre inválida.');
-    const header = openVault(safeVault);
-    // Prova da senha: se já existe versão, decifrar o manifesto mais
-    // recente — senha errada falha aqui (tag GCM), antes de qualquer
-    // operação. Com zero versões não há o que decifrar: a senha só é
-    // provada no primeiro backup (não há verificador de senha gravado,
-    // por decisão — um verificador seria um oráculo de força bruta).
-    const versions = listVersions(safeVault);
-    if (versions.length > 0) {
-      readManifest(safeVault, header, parsed.password, versions[versions.length - 1]);
+    const alreadyOpen = openVaults.get(safeVault);
+    if (alreadyOpen) {
+      // Reabertura na mesma instância: prova a senha de novo e devolve
+      // o cofre já aberto (sem disputar a trava consigo mesmo).
+      provePasswordAndMigrate(safeVault, alreadyOpen.header, parsed.password);
+      return toSummary(alreadyOpen);
+    }
+    // Trava exclusiva por cofre em disco (segunda barreira além da
+    // instância única): outra instância não abre o mesmo cofre.
+    const lock = acquireVaultLock(safeVault);
+    let header: VaultHeader;
+    try {
+      // Prova da senha ANTES de qualquer operação (auditoria 14/12):
+      // verificador gravado prova mesmo com zero versões; cofre antigo
+      // sem verificador prova pelo manifesto (ou, vazio legado, aceita
+      // uma vez) e ganha verificador — ver provePasswordAndMigrate.
+      header = provePasswordAndMigrate(safeVault, openVault(safeVault), parsed.password);
+    } catch (err) {
+      lock.release();
+      throw err;
     }
     const config = loadConfig(safeVault);
     const vault: OpenVault = {
@@ -239,6 +269,7 @@ function registerIpc(): void {
       schedule: config.schedule,
       runs: loadRuns(safeVault),
       nextDue: null,
+      lock,
     };
     vault.nextDue = nextRun(vault.schedule, new Date());
     saveConfig(safeVault, safeSource, vault.schedule);
@@ -258,6 +289,7 @@ function registerIpc(): void {
     if (!vault) return false;
     vault.password = '';
     openVaults.delete(vault.vaultDir);
+    vault.lock.release();
     return true;
   });
 
@@ -363,7 +395,27 @@ function registerIpc(): void {
   }));
 }
 
+// Instância única (auditoria 14/12): segunda abertura foca a janela
+// existente em vez de disputar cofre/versões/agendamento.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
 void app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
+  // Permissões negadas por padrão: o app local não precisa de nenhuma
+  // (câmera, microfone, geolocalização, notificações...).
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  app.on('web-contents-created', (_event, contents) => installNavigationGuards(contents));
   registerIpc();
   createWindow();
   setInterval(scheduleTick, 30_000);
@@ -381,6 +433,9 @@ app.on('activate', () => {
 
 // Fechar o app apaga as senhas da memória (o processo morre com elas).
 app.on('before-quit', () => {
-  for (const vault of openVaults.values()) vault.password = '';
+  for (const vault of openVaults.values()) {
+    vault.password = '';
+    vault.lock.release();
+  }
   openVaults.clear();
 });

@@ -70,6 +70,19 @@ export interface VaultHeader {
   kdf: { algo: 'PBKDF2-SHA-512'; iterations: number; saltB64: string };
   /** Nome de exibição dado pelo usuário. */
   name: string;
+  /**
+   * Verificador de senha (auditoria 14/12): constante conhecida cifrada
+   * com a chave derivada (IV + ciphertext + tag GCM, base64). Prova a
+   * senha mesmo com zero versões — sem ele, qualquer senha abria um
+   * cofre vazio e um erro de digitação virava a senha do 1º backup.
+   * Opcional só para compatibilidade: cofre antigo sem verificador
+   * continua abrindo e ganha um na primeira abertura provada (com
+   * versões, a prova é o manifesto; vazio legado, a senha digitada é
+   * aceita uma vez e gravada — residual documentado no THREAT-MODEL).
+   * Não enfraquece o KDF: testar senha continua custando o PBKDF2
+   * inteiro, como já custava decifrar um manifesto.
+   */
+  verifier?: { algo: 'AES-256-GCM'; dataB64: string };
 }
 
 export type ScheduleFrequency = 'daily' | 'weekly' | 'disabled';
