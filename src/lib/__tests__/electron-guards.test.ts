@@ -53,9 +53,10 @@ describe('trava por cofre em disco', () => {
 });
 
 describe('guarda de navegação', () => {
-  const indexPath = join(base, 'dist', 'index.html');
-
   it('só o index.html local do app é permitido', () => {
+    // base só existe após o beforeEach — no corpo do describe ela ainda
+    // é undefined na coleta dos testes (TypeError no CI, 14/12).
+    const indexPath = join(base, 'dist', 'index.html');
     expect(isAllowedNavigation(pathToFileURL(indexPath).href, indexPath)).toBe(true);
     expect(isAllowedNavigation('https://example.com/', indexPath)).toBe(false);
     expect(isAllowedNavigation('http://127.0.0.1:5173/', indexPath)).toBe(false);
