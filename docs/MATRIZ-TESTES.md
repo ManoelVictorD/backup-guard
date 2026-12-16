@@ -52,7 +52,7 @@ GAPs abertos nesta data: Pentest, Mutação, Snapshot, Dispositivo, Responsivo, 
 ## Elevação onda 6 — 16/12/2026 (piso v2.28, regras 46-48, F61-F71)
 
 Pausa design 10:26 respeitada: nenhuma mudança visual/interface; axe/visual
-são testes sobre a UI existente. coverage thresholds 85/75/85/85 ratchet inicial (suite lenta local, medir no CI e subir); mutacao dirigida 3 break 100; axe+visual snapshot; perf budget; frescor N/A sem dados; MONOLITO src/App.tsx 1059 linhas AGUARDA pausa design 10:26 (mudanca de interface) — GAP nomeado, nao conformidade.
+são testes sobre a UI existente. coverage thresholds 90/86/92/92 ratchet medido no CI (90,38/86,11/92,95/92,35 em 16/12/2026); mutacao dirigida 3 break 100; axe+visual snapshot; perf budget; frescor N/A sem dados; MONOLITO src/App.tsx 1059 linhas AGUARDA pausa design 10:26 (mudanca de interface) — GAP nomeado, nao conformidade.
 Snapshot local: coleta por tarball do HEAD remoto + .git sincronizado em
 ~/workspace/github-repos após o push (verificação piso-*).
 Restante honesto: GAPs das demais camadas seguem abertos com dono/prazo;
