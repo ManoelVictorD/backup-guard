@@ -175,7 +175,7 @@ code,
 
 .main {
   flex: 1;
-  max-width: 1080px;
+  max-width: 1280px;
   width: 100%;
   margin: 0 auto;
   padding: 24px;
@@ -576,3 +576,22 @@ code,
   color: var(--green);
   font-weight: 800;
 }
+
+/* Painel desktop em duas colunas: metade inferior vazia e formulário
+   estreito sem uso do espaço (auditoria de design 16/12/2026). */
+@media (min-width: 1024px) {
+  .painel-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .painel-grid .hero,
+  .painel-grid .card { margin-bottom: 0; }
+  .painel-grid .hero { position: sticky; top: 24px; }
+}
+
+.painel-passos { grid-column: 1 / -1; }
+.passos-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; list-style: none; margin: 12px 0 0; padding: 0; }
+.passos-lista li { display: flex; flex-direction: column; gap: 6px; }
+.passos-lista span { color: var(--muted, #52657a); }

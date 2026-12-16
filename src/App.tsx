@@ -468,7 +468,7 @@ export default function App() {
         )}
 
         {tab === 'painel' && (
-          <>
+          <div className="painel-grid">
             {!vaultOpen && (
               <section className="hero">
                 <h1>Backup manual ou pago; quando precisa, não existe.</h1>
@@ -686,7 +686,17 @@ export default function App() {
                 )}
               </>
             )}
-          </>
+            {!vaultOpen && (
+              <section className="card painel-passos" aria-label="Como funciona">
+                <h2>Como funciona, em três passos</h2>
+                <ol className="passos-lista">
+                  <li><strong>1 · Crie o cofre</strong><span>Uma senha forte cifra tudo com AES-256-GCM, só nesta máquina.</span></li>
+                  <li><strong>2 · Rode o backup</strong><span>Incremental: só o que mudou entra, com versões guardadas.</span></li>
+                  <li><strong>3 · Restaure e confira</strong><span>A restauração verifica a integridade arquivo a arquivo.</span></li>
+                </ol>
+              </section>
+            )}
+          </div>
         )}
 
         {tab === 'arquivos' && vaultOpen && (
@@ -936,12 +946,26 @@ export default function App() {
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="sched-time">Horário</label>
+                <label htmlFor="sched-time">Horário (hh:mm, 24h)</label>
                 <input
                   id="sched-time"
-                  type="time"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="hh:mm"
+                  maxLength={5}
+                  aria-label="Horário em hh:mm (24 horas)"
                   value={schedule.time}
-                  onChange={(e) => setSchedule({ ...schedule, time: e.target.value })}
+                  onChange={(e) => {
+                    const digitos = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    const texto = [digitos.slice(0, 2), digitos.slice(2)].filter(Boolean).join(':');
+                    setSchedule({ ...schedule, time: texto });
+                  }}
+                  onBlur={() => {
+                    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time)) {
+                      setSchedule({ ...schedule, time: '02:00' });
+                    }
+                  }}
                 />
               </div>
             </div>
