@@ -12,7 +12,7 @@
     ],
     "linux": {
       "category": "Utility",
-      "description": "Backup criptografado, com vers\u00f5es e agendamento \u2014 100% local e gr\u00e1tis.",
+      "description": "Backup criptografado, com versões e agendamento — 100% local e grátis.",
       "icon": "build/icon.png",
       "syncDesktopName": true,
       "target": [
@@ -28,17 +28,20 @@
     "react-dom": "19.2.1",
     "zod": "4.6.7"
   },
-  "description": "Backup criptografado (AES-256-GCM, PBKDF2), com vers\u00f5es, backup incremental, agendamento e restaura\u00e7\u00e3o com verifica\u00e7\u00e3o de integridade \u2014 100% local, gr\u00e1tis, em pt-BR.",
+  "description": "Backup criptografado (AES-256-GCM, PBKDF2), com versões, backup incremental, agendamento e restauração com verificação de integridade — 100% local, grátis, em pt-BR.",
   "desktopName": "Backup Guard",
   "devDependencies": {
     "@eslint/js": "9.39.2",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.0",
+    "@types/jsdom": "28.0.1",
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.2",
+    "@vitest/coverage-v8": "4.1.12",
+    "axe-core": "4.14.1",
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
     "eslint": "9.39.1",
@@ -78,7 +81,10 @@
     "preview": "vite preview",
     "start": "electron .",
     "test": "vitest run",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "test:coverage": "vitest run --coverage",
+    "mutation": "node scripts/mutation-check.mjs",
+    "perf-budget": "node scripts/perf-budget.mjs"
   },
   "version": "1.0.0"
 }

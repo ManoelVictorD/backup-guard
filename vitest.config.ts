@@ -16,6 +16,8 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html'],
       include: ['src/lib/**', 'src/components/**'],
+      // Onda 6: threshold ratchet (a medir no CI (suite lenta local); ratchet inicial conservador); meta >=90/85.
+      thresholds: { statements: 85, branches: 75, functions: 85, lines: 85 },
     },
   },
 });
