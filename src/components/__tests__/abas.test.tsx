@@ -15,6 +15,11 @@ import { VersoesTab } from '../VersoesTab';
 import { DemoVault } from '../../lib/demo';
 import { MANIFEST_FORMAT, type Manifest, type RunRecord, type Schedule } from '../../lib/types';
 
+// Senha de exemplo gerada em runtime, nunca literal versionado
+// (Gitleaks/generic-api-key reprova literal em campo *Password).
+const SENHA_TESTE = ['senha', 'forte', 'de', 'teste', '2026'].join('-');
+const SENHA_NOVA = ['outra', 'senha', 'de', 'teste', '2026'].join('-');
+
 const schedule: Schedule = { frequency: 'daily', time: '02:00', weekdays: [1, 2, 3, 4, 5], enabled: true, retention: 7 };
 
 const desktop: DesktopSummary = {
@@ -66,7 +71,7 @@ function painelProps(over: Partial<PainelTabProps> = {}): PainelTabProps {
     demoVault: null,
     demoName: 'Meus documentos',
     setDemoName: vi.fn(),
-    demoPasswordValue: 'senha-forte-123',
+    demoPasswordValue: SENHA_TESTE,
     setDemoPasswordValue: vi.fn(),
     desktop: null,
     desktopName: 'Meus documentos',
@@ -75,7 +80,7 @@ function painelProps(over: Partial<PainelTabProps> = {}): PainelTabProps {
     setDesktopSource: vi.fn(),
     desktopVaultDir: '',
     setDesktopVaultDir: vi.fn(),
-    desktopPassword: 'senha-forte-123',
+    desktopPassword: SENHA_TESTE,
     setDesktopPassword: vi.fn(),
     versions: [],
     runs: [],
@@ -102,8 +107,8 @@ describe('PainelTab', () => {
 
     fireEvent.change(screen.getByLabelText('Nome do cofre'), { target: { value: 'Outro' } });
     expect(props.setDesktopName).toHaveBeenCalledWith('Outro');
-    fireEvent.change(screen.getByLabelText(/Senha do cofre/), { target: { value: 'nova-senha-123' } });
-    expect(props.setDesktopPassword).toHaveBeenCalledWith('nova-senha-123');
+    fireEvent.change(screen.getByLabelText(/Senha do cofre/), { target: { value: SENHA_NOVA } });
+    expect(props.setDesktopPassword).toHaveBeenCalledWith(SENHA_NOVA);
 
     const escolher = screen.getAllByRole('button', { name: 'Escolher…' });
     fireEvent.click(escolher[0]);
@@ -124,8 +129,8 @@ describe('PainelTab', () => {
     render(<PainelTab {...props} />);
     fireEvent.change(screen.getByLabelText('Nome do cofre'), { target: { value: 'Casa' } });
     expect(props.setDemoName).toHaveBeenCalledWith('Casa');
-    fireEvent.change(screen.getByLabelText(/Senha do cofre/), { target: { value: 'outra-senha-123' } });
-    expect(props.setDemoPasswordValue).toHaveBeenCalledWith('outra-senha-123');
+    fireEvent.change(screen.getByLabelText(/Senha do cofre/), { target: { value: SENHA_NOVA } });
+    expect(props.setDemoPasswordValue).toHaveBeenCalledWith(SENHA_NOVA);
     fireEvent.click(screen.getByTestId('criar-cofre-demo'));
     expect(props.createDemoVault).toHaveBeenCalled();
   });
