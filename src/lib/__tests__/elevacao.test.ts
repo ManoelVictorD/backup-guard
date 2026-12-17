@@ -49,6 +49,9 @@ describe('elevacao onda 6 — axe, visual, performance, innerHTML', () => {
       join(raiz, 'scripts/perf-budget.json'), 'utf8'));
     let total = 0;
     const soma = (caminho: string): void => {
+      // Teste nao e UI entregue: fora da conta (17/12/2026, mesmo
+      // criterio de scripts/perf-budget.mjs; teto re-baselineado menor).
+      if (caminho.includes('__tests__') || /\.(test|spec)\./.test(caminho)) return;
       const st = statSync(caminho);
       if (st.isFile()) { total += st.size; return; }
       for (const nome of readdirSync(caminho)) soma(`${caminho}/${nome}`);

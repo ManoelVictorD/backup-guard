@@ -3,6 +3,6 @@
     "src",
     "index.html"
   ],
-  "maxBytes": 167727,
-  "nota": "medido 145850 bytes em 16/12/2026 +15% ratchet; meta: reduzir"
+  "maxBytes": 121539,
+  "nota": "UI entregue (sem testes) medida 105686 bytes em 17/12/2026 +15% ratchet; teto anterior 167727 contava testes como UI"
 }
