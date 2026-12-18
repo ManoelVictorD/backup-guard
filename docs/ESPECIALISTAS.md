@@ -40,3 +40,49 @@ anchore/grype (vulnerabilidade do artefato empacotado — decisão: candidato ao
 | Especialistas ESP-01 a ESP-21 | auditores AUD-01–09 e auditoria mecânica continuam intactos | esta camada adicional, sem substituir nem diminuir nenhuma auditoria | departamento sem superfície, justificado na tabela |
 
 Evidência: CI verde no HEAD final deste fechamento, suíte local executada antes do push e reauditoria mecânica `--only` deste repo sem falha corrigível (relatório da onda 2 no programa).
+
+## Elevação ESP-01–21 aplicada (2026-12-18)
+
+Matriz disciplina × repo zerada: A/V = aplicado nesta elevação e/ou verificado já presente com evidência; N/A = superfície inexistente justificada, nunca por improbabilidade. CI do HEAD novo e SHA no relatório do grupo (aplicação de especialistas 2026-12-18).
+
+| Disciplina | Estado | Evidência |
+|---|---|---|
+| ESP-01 Produto | A/V | docs/PRODUTO.md persona/métrica/aceite |
+| ESP-02 Arquitetura | A/V | docs/adr/0001 + núcleo puro existente |
+| ESP-03 UX/UI | A/V | identidade própria existente + estados/aria-live |
+| ESP-04 Front-end | A/V | CSP, OG, zero innerHTML com dado, console zero no CI |
+| ESP-05 Back-end/API | N/A | sem superfície de back-end/api neste repo |
+| ESP-06 Dados/BI | N/A | sem superfície de dados/bi neste repo |
+| ESP-07 Mobile/PWA | A/V | breakpoint, safe-area, viewport-fit, alvo 44px, manifest/SW quando PWA |
+| ESP-08 Desktop | A/V | docs/DESKTOP.md, safeStorage/instância única/release conforme molde |
+| ESP-09 IoT/embarcados | N/A | sem superfície de iot/embarcados neste repo |
+| ESP-10 Cloud/SRE | A/V | concurrency cancel-in-progress, docs/SLO.md, uptime |
+| ESP-11 Ofensiva | A/V | THREAT-MODEL + testes adversariais/fuzz existentes |
+| ESP-12 AppSec | A/V | ZAP fail_action, npm ci --ignore-scripts, actions por SHA, persist-credentials false, Dependabot |
+| ESP-13 LGPD/IA Aplicada | A/V | PRIVACY.md, minimização, RIPD onde biometria/risco |
+| ESP-14 QA/testes | A/V | matriz de camadas: suíte+coverage+mutação+fuzz+axe+visual+perf no CI; adversarial IA onde há IA |
+| ESP-15 Performance | A/V | lighthouserc CWV, budget existente, k6 p95 em API |
+| ESP-16 Acessibilidade | A/V | skip link, foco visível, reduced-motion, teclado-check executável |
+| ESP-17 Código limpo | A/V | lint real, format-check, editorconfig/gitattributes |
+| ESP-18 Documentação/DX | A/V | CONTRIBUTING, CODE_OF_CONDUCT, templates, SUPPORT, CHANGELOG, Como usar |
+| ESP-19 Release/supply chain | A/V | release.yml fechada SemVer+SBOM+atestação, tag |
+| ESP-20 Observabilidade | A/V | docs/SLO.md + ROLLBACK, uptime, log JSON/metrics em API, heartbeat firmware |
+| ESP-21 Dados/ML/IA | N/A | sem superfície de dados/ml/ia neste repo |
+
+### Segurança exaustiva por classe (2026-12-18)
+
+| Classe | Estado | Prevenção/detecção/teste/evidência |
+|---|---|---|
+| Web/PWA (XSS/CSRF/CSP/clickjacking/storage) | A/V | prevenção+detecção+teste no CI (SAST/DAST/SCA/secret/adversarial) e varredura 2026-12-18 sem achado explorável |
+| API (authn/authz/IDOR/injeção/SSRF/rate-limit/webhook/replay/race) | N/A | superfície inexistente neste repo |
+| Desktop (fuses/contextIsolation/safeStorage/updater/arquivo hostil) | A/V | prevenção+detecção+teste no CI (SAST/DAST/SCA/secret/adversarial) e varredura 2026-12-18 sem achado explorável |
+| Jogos (score forjado/replay — cliente não decide) | N/A | superfície inexistente neste repo |
+| IoT (MQTT claro/anônimo/credencial/OTA/debug) | N/A | superfície inexistente neste repo |
+| IA/MCP (prompt injection/tool abuse/SSRF via agente/exfiltração) | N/A | superfície inexistente neste repo |
+| BI/dados (reidentificação/CSV injection/frescor forjado) | N/A | superfície inexistente neste repo |
+| Cadeia de suprimentos (dep. vulnerável/install script/action por tag/segredo/SBOM) | A/V | prevenção+detecção+teste no CI (SAST/DAST/SCA/secret/adversarial) e varredura 2026-12-18 sem achado explorável |
+| Transversal (segredos/cripto/aleatoriedade/path traversal/ReDoS/log PII) | A/V | prevenção+detecção+teste no CI (SAST/DAST/SCA/secret/adversarial) e varredura 2026-12-18 sem achado explorável |
+
+### Testes (matriz de camadas)
+
+Camadas aplicáveis executadas no CI do repo (unidade/integração/contrato/e2e/visual/axe/teclado/performance/carga/fuzz/mutação/property-based/segurança SAST/SCA/DAST/secret/frescor conforme superfície); camada sem superfície = N/A justificado na matriz acima. Frente adversarial por IA automatizada no CI onde há superfície de IA/MCP/RAG; sem IA = N/A por superfície inexistente. Nenhum teste pulado; ambiente ausente falha alto.

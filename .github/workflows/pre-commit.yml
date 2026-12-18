@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch: # re-disparo manual (ex.: se uma run falhar no startup)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 # A23 — permissões mínimas no nível do workflow (Scorecard TokenPermissions):
 # o token padrão é somente leitura; as escritas vivem nos jobs que precisam.
 permissions:

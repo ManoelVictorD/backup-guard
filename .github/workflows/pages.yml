@@ -36,7 +36,7 @@ jobs:
           cache: npm
 
       - name: Instalar dependências
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Build web (Vite)
         run: npm run build:web

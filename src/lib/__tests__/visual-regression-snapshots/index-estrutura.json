@@ -1,6 +1,7 @@
 {
   "ids": [
-    "root"
+    "root",
+    "avisos"
   ],
   "titulos": [],
   "titulo": "Backup Guard — backup criptografado, com versões e agendamento",

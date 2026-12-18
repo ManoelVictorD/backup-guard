@@ -6,6 +6,9 @@ on:
     branches: [main]
   schedule:
     - cron: '0 8 * * 0'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -24,5 +27,5 @@ jobs:
           cache: npm
       - name: Fuzz dedicado (fast-check)
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npx vitest run src/lib/__tests__/fuzz.test.ts

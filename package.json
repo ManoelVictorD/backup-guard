@@ -84,7 +84,9 @@
     "typecheck": "tsc -b --noEmit",
     "test:coverage": "vitest run --coverage",
     "mutation": "node scripts/mutation-check.mjs",
-    "perf-budget": "node scripts/perf-budget.mjs"
+    "perf-budget": "node scripts/perf-budget.mjs",
+    "teclado-check": "node scripts/teclado-check.mjs",
+    "format-check": "node scripts/format-check.mjs"
   },
   "version": "1.0.0"
 }

@@ -35,6 +35,9 @@ on:
   schedule:
     - cron: "0 * * * *" # toda hora
   workflow_dispatch: # manual, para testar
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
