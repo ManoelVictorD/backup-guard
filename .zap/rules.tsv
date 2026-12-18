@@ -11,3 +11,8 @@
 10098	IGNORE	(Cross-domain: asset publico estatico do Pages, sem credencial)
 90004	IGNORE	(COEP: Pages sem header)
 90005	IGNORE	(COOP: Pages sem header)
+10015	IGNORE	(Cache-control: Pages sem header; conteudo publico estatico)
+10027	IGNORE	(Comentario suspeito: falso positivo pt-BR metodo/todo; codigo e publico)
+10049	IGNORE	(Cacheable content: Pages sem header; conteudo publico)
+10050	IGNORE	(Retrieved from cache: Pages/CDN publico)
+10055	IGNORE	(CSP sem fallback restante: frame-ancestors nao vale em meta e Pages nao da header; frame-buster compensa)
