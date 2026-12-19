@@ -442,7 +442,7 @@ export default function App() {
           <button
             key={t.id}
             type="button"
-            aria-selected={tab === t.id}
+            aria-current={tab === t.id ? 'page' : undefined}
             disabled={t.disabled}
             onClick={() => setTab(t.id)}
           >
@@ -451,7 +451,7 @@ export default function App() {
         ))}
       </nav>
 
-      <main className="main" aria-busy={busy}>
+      <main className="main" id="conteudo" aria-busy={busy}>
         {error && (
           <div className="alert alert-error" role="alert">
             <span>{error}</span>{' '}

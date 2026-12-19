@@ -18,9 +18,9 @@
   --card: #ffffff;
   --ink: #1c2b3a;
   --ink-soft: #4a5d72;
-  --ink-faint: #7d8ea3;
-  --amber: #d97706;
-  --amber-dark: #b45309;
+  --ink-faint: #4f627a;
+  --amber: #b45309;
+  --amber-dark: #92400e;
   --amber-soft: #fdf0dc;
   --green: #166534;
   --green-soft: #dcf0e2;
@@ -163,7 +163,7 @@ code,
   white-space: nowrap;
 }
 
-.tabs button[aria-selected='true'] {
+.tabs button[aria-current='page'] {
   color: #fff;
   border-bottom-color: var(--amber);
 }

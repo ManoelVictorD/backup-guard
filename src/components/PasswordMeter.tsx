@@ -9,7 +9,7 @@ export function PasswordMeter({ password }: { password: string }) {
   const filled = Math.max(1, score);
   return (
     <div>
-      <div className="meter" aria-label={`Força da senha: ${label}`}>
+      <div className="meter" role="meter" aria-label={`Força da senha: ${label}`} aria-valuemin={0} aria-valuemax={4} aria-valuenow={filled} aria-valuetext={label}>
         {[0, 1, 2, 3].map((i) => (
           <i key={i} className={i < filled ? `on-${level}` : undefined} />
         ))}
