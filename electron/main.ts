@@ -10,7 +10,7 @@
 // aqui. A senha vive só na memória deste processo enquanto o cofre está
 // aberto; fechar o cofre (ou o app) apaga a senha da memória.
 
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, type WebContents } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, safeStorage, session, type WebContents } from 'electron';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nextRun } from '../src/lib/schedule';
@@ -29,6 +29,12 @@ import { resolveSafeDir, resolveSafeNewDir } from './paths';
 import { createVault, openVault, provePasswordAndMigrate } from './vault';
 import { acquireVaultLock, type VaultLock } from './vault-lock';
 import { isAllowedNavigation } from './navigation';
+
+// Relatório de falha local (A128, ESP-08): o minidump fica no disco do
+// usuário, na pasta de dados do app. uploadToServer false significa
+// nenhum envio, nunca; envio futuro só com opt-in explícito do usuário,
+// que não existe hoje. Nada sai da máquina.
+crashReporter.start({ submitURL: '', uploadToServer: false, compress: true });
 
 interface OpenVault {
   header: VaultHeader;
