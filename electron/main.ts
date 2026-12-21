@@ -11,11 +11,21 @@
 // aberto; fechar o cofre (ou o app) apaga a senha da memória.
 
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, safeStorage, session, type WebContents } from 'electron';
+import { autoUpdater } from 'electron-updater';
+import {
+  canalProtegido, esquemaDeDoisArgumentos, esquemaDeDoisTextosNaoVazios,
+  esquemaDeTextoNaoVazio, esquemaDeUmArgumento, esquemaSemArgumentos,
+  permissaoConcedida, urlSemFragmento,
+} from '../src/lib/ipcSeguranca';
+import { instalarProtocoloApp, registrarEsquemaApp, URL_APP } from './protocolo';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { nextRun } from '../src/lib/schedule';
 import { BackupError, type Manifest, type RunRecord, type Schedule, type VaultHeader } from '../src/lib/types';
-import { newVaultRequestSchema, restoreRequestSchema, scheduleSchema } from '../src/lib/validate';
+import {
+  caminhoSchema, newVaultRequestSchema, openVaultRequestSchema,
+  restoreComCofreSchema, scheduleSchema, versaoSchema,
+} from '../src/lib/validate';
 import {
   listVersions,
   pruneOldVersions,
@@ -49,6 +59,53 @@ interface OpenVault {
 
 const openVaults = new Map<string, OpenVault>();
 let mainWindow: BrowserWindow | null = null;
+
+// ESP-08 (A159): nenhuma permissão de plataforma é estritamente
+// necessária ao produto; a lista vazia é a decisão nomeada.
+const PERMISSOES_NECESSARIAS: readonly string[] = [];
+
+function urlPropria(): string {
+  return URL_APP;
+}
+
+function senderEsperado(): unknown {
+  return mainWindow?.webContents ?? null;
+}
+
+function registrarPermissoesNegadasPorPadrao(): void {
+  session.defaultSession.setPermissionRequestHandler((_webContents, permissao, callback, detalhes) => {
+    callback(
+      permissaoConcedida(permissao, PERMISSOES_NECESSARIAS)
+      && detalhes.isMainFrame
+      && urlSemFragmento(detalhes.requestingUrl) === urlPropria(),
+    );
+  });
+  session.defaultSession.setPermissionCheckHandler((_webContents, permissao, _origem, detalhes) => (
+    permissaoConcedida(permissao, PERMISSOES_NECESSARIAS)
+    && detalhes.isMainFrame
+    && urlSemFragmento(detalhes.requestingUrl ?? '') === urlPropria()
+  ));
+}
+
+// Atualização pelo electron-updater nas Releases do GitHub, só no app
+// empacotado. Sem certificado de assinatura de código (pago): o
+// atualizador confere o sha512 do pacote publicado no latest*.yml da
+// Release, servido por HTTPS pelo GitHub; a release também traz
+// SHA256SUMS com assinatura cosign keyless verificável
+// (docs/DESKTOP.md). Sem Release ou sem rede, a checagem falha sem
+// derrubar o app e sem dado do estado na requisição.
+function verificarAtualizacoes(): void {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('error', () => {
+    // Sem atualização disponível ou sem rede: nada a fazer nesta abertura.
+  });
+  void autoUpdater.checkForUpdatesAndNotify().catch(() => {
+    // Mesmo tratamento do evento de erro acima.
+  });
+}
+
 
 const DEFAULT_SCHEDULE: Schedule = {
   frequency: 'daily',
@@ -164,13 +221,12 @@ function scheduleTick(): void {
   }
 }
 
-const appIndexPath = join(__dirname, '..', '..', 'dist', 'index.html');
 
 /** Defesa em profundidade (auditoria 14/12): renderer local nunca
  * navega para fora do bundle, nunca abre janela/webview. */
 function installNavigationGuards(contents: WebContents): void {
   contents.on('will-navigate', (event, url) => {
-    if (!isAllowedNavigation(url, appIndexPath)) event.preventDefault();
+    if (!isAllowedNavigation(url, URL_APP)) event.preventDefault();
   });
   contents.on('will-attach-webview', (event) => {
     event.preventDefault();
@@ -192,10 +248,12 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
     },
   });
   installNavigationGuards(mainWindow.webContents);
-  mainWindow.loadFile(appIndexPath);
+  void mainWindow.loadURL(URL_APP);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -210,14 +268,19 @@ function getOpenVault(vaultDir: unknown): OpenVault | null {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('dialog:open-folder', async () => {
+  ipcMain.handle('dialog:open-folder', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaSemArgumentos, recusa: null },
+    async () => {
     if (!mainWindow) return null;
     const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] });
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
-  });
+    },
+  ));
 
-  ipcMain.handle('vault:create', (_event, request: unknown) => {
+  ipcMain.handle('vault:create', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeUmArgumento(newVaultRequestSchema), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    (_event, request) => {
     const parsed = newVaultRequestSchema.safeParse(request);
     if (!parsed.success) {
       throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Dados do cofre inválidos.');
@@ -231,16 +294,12 @@ function registerIpc(): void {
     saveConfig(safeVault, safeSource, DEFAULT_SCHEDULE);
     saveRuns(safeVault, []);
     return header;
-  });
+    },
+  ));
 
-  ipcMain.handle('vault:open', (_event, request: unknown) => {
-    const parsed = (request ?? {}) as { vaultDir?: unknown; password?: unknown; sourceDir?: unknown };
-    if (typeof parsed.vaultDir !== 'string' || typeof parsed.password !== 'string' || typeof parsed.sourceDir !== 'string') {
-      throw new BackupError('invalid-input', 'Dados de abertura do cofre inválidos.');
-    }
-    if (parsed.password.length < 12) {
-      throw new BackupError('weak-password', 'A senha do cofre precisa ter ao menos 12 caracteres.');
-    }
+  ipcMain.handle('vault:open', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeUmArgumento(openVaultRequestSchema), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    (_event, parsed) => {
     const safeSource = resolveSafeDir(parsed.sourceDir);
     if (!safeSource) throw new BackupError('invalid-input', 'Pasta de origem inválida.');
     const safeVault = resolveSafeDir(parsed.vaultDir);
@@ -281,26 +340,32 @@ function registerIpc(): void {
     saveConfig(safeVault, safeSource, vault.schedule);
     openVaults.set(safeVault, vault);
     return toSummary(vault);
-  });
+    },
+  ));
 
-  ipcMain.handle('vault:get', (_event, vaultDir: unknown) => {
-    if (typeof vaultDir !== 'string') return null;
+  ipcMain.handle('vault:get', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeTextoNaoVazio(4096), recusa: null },
+    (_event, vaultDir) => {
     const vault = getOpenVault(vaultDir);
     return vault ? toSummary(vault) : null;
-  });
+    },
+  ));
 
-  ipcMain.handle('vault:close', (_event, vaultDir: unknown) => {
-    if (typeof vaultDir !== 'string') return false;
+  ipcMain.handle('vault:close', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeTextoNaoVazio(4096), recusa: false },
+    (_event, vaultDir) => {
     const vault = getOpenVault(vaultDir);
     if (!vault) return false;
     vault.password = '';
     openVaults.delete(vault.vaultDir);
     vault.lock.release();
     return true;
-  });
+    },
+  ));
 
-  ipcMain.handle('backup:run', async (_event, vaultDir: unknown) => {
-    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+  ipcMain.handle('backup:run', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeTextoNaoVazio(4096), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    async (_event, vaultDir) => {
     const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de rodar o backup.');
     const { manifest, run } = await runBackup(
@@ -316,10 +381,12 @@ function registerIpc(): void {
     pruneOldVersions(vault.vaultDir, vault.schedule.retention);
     pruneOrphanBlobs(vault.vaultDir, vault.header, vault.password);
     return run;
-  });
+    },
+  ));
 
-  ipcMain.handle('backup:manifests', (_event, vaultDir: unknown) => {
-    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+  ipcMain.handle('backup:manifests', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeTextoNaoVazio(4096), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    (_event, vaultDir) => {
     const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de listar as versões.');
     const manifests: Manifest[] = [];
@@ -327,51 +394,50 @@ function registerIpc(): void {
       manifests.push(readManifest(vault.vaultDir, vault.header, vault.password, version));
     }
     return manifests;
-  });
+    },
+  ));
 
-  ipcMain.handle('backup:verify', async (_event, vaultDir: unknown, version: unknown) => {
-    if (typeof vaultDir !== 'string' || typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-      throw new BackupError('invalid-input', 'Dados de verificação inválidos.');
-    }
+  ipcMain.handle('backup:verify', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeDoisArgumentos(caminhoSchema, versaoSchema), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    async (_event, vaultDir, version) => {
     const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de verificar.');
     return verifyVersionOnDisk(vault.vaultDir, vault.header, vault.password, version);
-  });
+    },
+  ));
 
-  ipcMain.handle('backup:restore', async (_event, request: unknown) => {
-    const parsed = restoreRequestSchema.safeParse((request ?? {}) as Record<string, unknown>);
-    if (!parsed.success) {
-      throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Dados de restauração inválidos.');
-    }
-    const { version, targetDir, overwrite } = parsed.data;
-    const vaultDir = (request as { vaultDir?: unknown }).vaultDir;
-    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
+  ipcMain.handle('backup:restore', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeUmArgumento(restoreComCofreSchema), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    async (_event, request) => {
+    const { version, targetDir, overwrite, vaultDir } = request;
     const safeTarget = resolveSafeDir(targetDir);
     if (!safeTarget) throw new BackupError('invalid-input', 'Pasta de destino inválida.');
     const vault = getOpenVault(vaultDir);
     if (!vault || !vault.password) throw new BackupError('vault-locked', 'Abra o cofre com a senha antes de restaurar.');
     return restoreVersion(vault.vaultDir, vault.header, vault.password, version, safeTarget, overwrite);
-  });
+    },
+  ));
 
-  ipcMain.handle('schedule:set', (_event, vaultDir: unknown, schedule: unknown) => {
-    if (typeof vaultDir !== 'string') throw new BackupError('invalid-input', 'Cofre inválido.');
-    const parsed = scheduleSchema.safeParse(schedule);
-    if (!parsed.success) {
-      throw new BackupError('invalid-input', parsed.error.issues[0]?.message ?? 'Agendamento inválido.');
-    }
+  ipcMain.handle('schedule:set', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeDoisArgumentos(caminhoSchema, scheduleSchema), recusa: null, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    (_event, vaultDir, schedule) => {
+    const parsed = { data: schedule };
     const vault = getOpenVault(vaultDir);
     if (!vault) throw new BackupError('vault-locked', 'Abra o cofre antes de configurar o agendamento.');
     vault.schedule = parsed.data;
     vault.nextDue = nextRun(parsed.data, new Date());
     saveConfig(vault.vaultDir, vault.sourceDir, parsed.data);
     return parsed.data;
-  });
+    },
+  ));
 
   // Auditoria 12/12 (bloqueante): sem cofre aberto, o renderer escrevia/
   // apagava schedule-key.b64 em qualquer pasta. Agora exige cofre aberto
   // e a senha tem que ser a do cofre aberto; o caminho é o do cofre.
-  ipcMain.handle('schedule:store-password', (_event, vaultDir: unknown, password: unknown) => {
-    if (typeof vaultDir !== 'string' || typeof password !== 'string' || password.length < 12) {
+  ipcMain.handle('schedule:store-password', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeDoisTextosNaoVazios(4096, 256), recusa: false, lancarNaRecusa: true, mensagemRecusa: 'Origem IPC não autorizada.' },
+    (_event, vaultDir, password) => {
+    if (password.length < 12) {
       throw new BackupError('invalid-input', 'Senha inválida para o agendamento.');
     }
     const vault = getOpenVault(vaultDir);
@@ -382,23 +448,33 @@ function registerIpc(): void {
     const encrypted = safeStorage.encryptString(password);
     writeFileSync(scheduleKeyPath(vault.vaultDir), encrypted.toString('base64'), 'utf-8');
     return true;
-  });
+    },
+  ));
 
-  ipcMain.handle('schedule:clear-password', (_event, vaultDir: unknown) => {
+  ipcMain.handle('schedule:clear-password', canalProtegido(
+    { urlPropria, senderEsperado, esquema: esquemaDeTextoNaoVazio(4096), recusa: false },
+    (_event, vaultDir) => {
     const vault = getOpenVault(vaultDir);
     if (!vault) return false;
     rmSync(scheduleKeyPath(vault.vaultDir), { force: true });
     return true;
-  });
+    },
+  ));
 
-  ipcMain.handle('app:info', () => ({
+  ipcMain.handle('app:info', canalProtegido(
+    {
+      urlPropria, senderEsperado, esquema: esquemaSemArgumentos,
+      recusa: { version: '', platform: '', electron: '', chrome: '', node: '', keychainAvailable: false },
+    },
+    () => ({
     version: app.getVersion(),
     platform: process.platform,
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,
     keychainAvailable: safeStorage.isEncryptionAvailable(),
-  }));
+    }),
+  ));
 }
 
 // Instância única (auditoria 14/12): segunda abertura foca a janela
@@ -415,15 +491,28 @@ if (!gotSingleInstanceLock) {
   });
 }
 
+registrarEsquemaApp();
+
 void app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
-  // Permissões negadas por padrão: o app local não precisa de nenhuma
-  // (câmera, microfone, geolocalização, notificações...).
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  instalarProtocoloApp();
+  registrarPermissoesNegadasPorPadrao();
+  session.defaultSession.webRequest.onHeadersReceived((detalhes, callback) => {
+    callback({
+      responseHeaders: {
+        ...detalhes.responseHeaders,
+        'Content-Security-Policy': [
+          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        ],
+        'X-Content-Type-Options': ['nosniff'],
+        'Referrer-Policy': ['no-referrer'],
+      },
+    });
+  });
   app.on('web-contents-created', (_event, contents) => installNavigationGuards(contents));
   registerIpc();
   createWindow();
+  verificarAtualizacoes();
   setInterval(scheduleTick, 30_000);
   // Pasta de dados do usuário dentro do userData (nada de segredo aqui).
   mkdirSync(join(app.getPath('userData'), 'vaults'), { recursive: true });

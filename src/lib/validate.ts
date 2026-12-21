@@ -77,3 +77,21 @@ export const newVaultRequestSchema = z.object({
 
 export type NewVaultRequest = z.infer<typeof newVaultRequestSchema>;
 export type RestoreRequest = z.infer<typeof restoreRequestSchema>;
+
+/** Abertura de cofre pelo IPC: caminho, senha e origem, com tetos. */
+export const openVaultRequestSchema = z.object({
+  vaultDir: z.string().min(1).max(4096),
+  password: z.string().min(12).max(256),
+  sourceDir: z.string().min(1).max(4096),
+});
+
+/** Restauracao pelo IPC: pedido + cofre de origem. */
+export const restoreComCofreSchema = restoreRequestSchema.extend({
+  vaultDir: z.string().min(1).max(4096),
+});
+
+/** Caminho de pasta pelo IPC, com teto. */
+export const caminhoSchema = z.string().min(1).max(4096);
+
+/** Numero de versao pelo IPC. */
+export const versaoSchema = z.number().int().min(1);

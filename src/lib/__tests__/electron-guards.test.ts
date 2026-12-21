@@ -5,7 +5,6 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isAllowedNavigation } from '../../../electron/navigation';
 import { acquireVaultLock } from '../../../electron/vault-lock';
@@ -53,16 +52,14 @@ describe('trava por cofre em disco', () => {
 });
 
 describe('guarda de navegação', () => {
-  it('só o index.html local do app é permitido', () => {
-    // base só existe após o beforeEach — no corpo do describe ela ainda
-    // é undefined na coleta dos testes (TypeError no CI, 14/12).
-    const indexPath = join(base, 'dist', 'index.html');
-    expect(isAllowedNavigation(pathToFileURL(indexPath).href, indexPath)).toBe(true);
-    expect(isAllowedNavigation('https://example.com/', indexPath)).toBe(false);
-    expect(isAllowedNavigation('http://127.0.0.1:5173/', indexPath)).toBe(false);
-    expect(isAllowedNavigation(pathToFileURL(join(base, 'dist', 'outra.html')).href, indexPath)).toBe(false);
-    expect(isAllowedNavigation('file:///etc/passwd', indexPath)).toBe(false);
-    expect(isAllowedNavigation('não é url', indexPath)).toBe(false);
-    expect(isAllowedNavigation('javascript:alert(1)', indexPath)).toBe(false);
+  it('só a URL exata do protocolo próprio é permitida', () => {
+    const urlApp = 'backupguardapp://app/index.html';
+    expect(isAllowedNavigation(urlApp, urlApp)).toBe(true);
+    expect(isAllowedNavigation(`${urlApp}#/cofre`, urlApp)).toBe(true);
+    expect(isAllowedNavigation('https://example.com/', urlApp)).toBe(false);
+    expect(isAllowedNavigation('backupguardapp://app/outra.html', urlApp)).toBe(false);
+    expect(isAllowedNavigation('file:///etc/passwd', urlApp)).toBe(false);
+    expect(isAllowedNavigation('não é url', urlApp)).toBe(false);
+    expect(isAllowedNavigation('javascript:alert(1)', urlApp)).toBe(false);
   });
 });

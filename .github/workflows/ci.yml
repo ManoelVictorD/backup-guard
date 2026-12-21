@@ -65,9 +65,13 @@ jobs:
         run: npm run build
 
   electron-dist:
-    name: Pacote Electron (AppImage + deb)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15 # CG-010: todo job tem timeout
+    name: Pacote Electron (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -84,35 +88,82 @@ jobs:
 
       # O electron-builder precisa das bibliotecas de runtime do Electron
       # para empacotar no Linux (o pacote em si não executa o app).
-      - name: Dependências de sistema para o empacotamento
+      - name: Dependências de sistema para o empacotamento (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libuuid1 libsecret-1-0
+          sudo apt-get install -y -qq libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libuuid1 libsecret-1-0 xvfb
 
-      - name: Build + empacotar (AppImage + deb)
+      # Matriz ESP-08: build + fumaça nos 3 SOs. Linux AppImage+deb,
+      # Windows NSIS+portable, macOS dmg+zip (assinatura ad-hoc).
+      - name: Build + empacotar (Linux AppImage + deb)
+        if: runner.os == 'Linux'
         run: npm run dist
 
-      # Teste de fumaça do pacote: o AppImage precisa abrir sem erro no
-      # processo main. Sem este passo, um empacotamento quebrado passa no
-      # CI — foi o que aconteceu em 10/12: o "type": "module" do
-      # package.json fazia o Electron tratar o main CommonJS como ESM e o
-      # app morria com "exports is not defined in ES module scope" na
-      # abertura. Extrai fora de release/ (para não inflar o artefato) em
-      # vez de montar (o runner não tem FUSE) e roda sob Xvfb; timeout
-      # 124 = app aberto até ser morto (sucesso).
-      - name: Teste de fumaça — abrir o AppImage extraído
+      - name: Build + empacotar (Windows NSIS + portable)
+        if: runner.os == 'Windows'
+        run: npm run dist:win
+
+      - name: Build + empacotar (macOS dmg + zip, ad-hoc)
+        if: runner.os == 'macOS'
+        run: npm run dist:mac
+
+      # Fumaça Linux: AppImage extraído abre sem erro no processo main
+      # (timeout 124 = app aberto até ser morto) e fuses provados no
+      # binário empacotado, inclusive file:// sem privilégio extra.
+      - name: Fumaça + fuses (Linux)
+        if: runner.os == 'Linux'
         run: |
-          rm -rf /tmp/bg-smoke && mkdir -p /tmp/bg-smoke
-          cp "release/Backup Guard-1.0.0.AppImage" /tmp/bg-smoke/bg.AppImage
-          cd /tmp/bg-smoke && ./bg.AppImage --appimage-extract > /dev/null
-          timeout 30 xvfb-run -a ./squashfs-root/AppRun --no-sandbox > /tmp/appimage-smoke.log 2>&1 || test $? -eq 124
-          if grep -q "A JavaScript error occurred" /tmp/appimage-smoke.log; then echo "ERRO no processo main do app empacotado:"; cat /tmp/appimage-smoke.log; exit 1; fi
+          rm -rf /tmp/smoke && mkdir -p /tmp/smoke
+          cp release/*.AppImage /tmp/smoke/app.AppImage
+          cd /tmp/smoke && ./app.AppImage --appimage-extract > /dev/null
+          BIN=$(find squashfs-root -maxdepth 1 -type f -executable | head -n 1)
+          node "$GITHUB_WORKSPACE/scripts/verificar-fuses.mjs" "$BIN"
+          timeout 30 xvfb-run -a ./squashfs-root/AppRun --no-sandbox > /tmp/smoke.log 2>&1 || test $? -eq 124
+          if grep -q "A JavaScript error occurred" /tmp/smoke.log; then echo "ERRO no processo main:"; cat /tmp/smoke.log; exit 1; fi
           echo "AppImage abriu sem erro no processo main."
+
+      # Fumaça Windows: instala o NSIS em silêncio, prova os fuses no
+      # executável instalado e abre o app de verdade.
+      - name: Fumaça + fuses (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/*-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "instalador NSIS nao gerado" }
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter "*.exe" |
+            Where-Object { $_.Name -notmatch "Uninstall" } | Select-Object -First 1
+          if (-not $exe) { throw "executavel instalado nao encontrado" }
+          node scripts/verificar-fuses.mjs $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw "fuses reprovados" }
+          $proc = Start-Process $exe.FullName -PassThru
+          Start-Sleep -Seconds 20
+          if ($proc.HasExited) { throw "app fechou sozinho na fumaca (exit $($proc.ExitCode))" }
+          Stop-Process -Id $proc.Id -Force
+          echo "App Windows abriu e permaneceu aberto na fumaca."
+
+      # Fumaça macOS: assinatura ad-hoc verificada, fuses provados e
+      # app aberto de verdade a partir do bundle.
+      - name: Fumaça + fuses (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          APP=$(ls -d release/mac*/*.app | head -n 1)
+          codesign --verify --verbose=2 "$APP"
+          BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          node scripts/verificar-fuses.mjs "$BIN"
+          "$BIN" > /tmp/smoke.log 2>&1 &
+          PID=$!
+          sleep 20
+          if ! kill -0 "$PID" 2>/dev/null; then echo "app fechou sozinho na fumaca:"; cat /tmp/smoke.log; exit 1; fi
+          kill "$PID" || true
+          if grep -q "A JavaScript error occurred" /tmp/smoke.log; then echo "ERRO no processo main:"; cat /tmp/smoke.log; exit 1; fi
+          echo "App macOS (ad-hoc) abriu e permaneceu aberto na fumaca."
 
       - name: Publicar instaladores como artefato
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: backup-guard-linux
+          name: backup-guard-${{ matrix.os }}
           path: release/
           retention-days: 90
 
