@@ -117,7 +117,7 @@ jobs:
           rm -rf /tmp/smoke && mkdir -p /tmp/smoke
           cp release/*.AppImage /tmp/smoke/app.AppImage
           cd /tmp/smoke && ./app.AppImage --appimage-extract > /dev/null
-          BIN=$(find squashfs-root -maxdepth 1 -type f -executable | head -n 1)
+          BIN=$(find squashfs-root -maxdepth 1 -type f -executable -printf '%s %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
           node "$GITHUB_WORKSPACE/scripts/verificar-fuses.mjs" "$BIN"
           timeout 30 xvfb-run -a ./squashfs-root/AppRun --no-sandbox > /tmp/smoke.log 2>&1 || test $? -eq 124
           if grep -q "A JavaScript error occurred" /tmp/smoke.log; then echo "ERRO no processo main:"; cat /tmp/smoke.log; exit 1; fi
