@@ -9,9 +9,9 @@ import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { MIME_ESTATICO, resolverArquivoEstatico } from '../src/lib/protocoloApp';
 
-export const ESQUEMA_APP = 'backupguardapp';
+const ESQUEMA_APP = 'backupguardapp';
 export const URL_APP = 'backupguardapp://app/index.html';
-export const CSP_APP =
+const CSP_APP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' data: blob:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** Registra o esquema como privilegiado. Chamar ANTES do app pronto. */

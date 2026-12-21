@@ -8,7 +8,7 @@
 // são recusados aqui, antes de qualquer leitura de disco no main.
 import { extname, join, resolve, sep } from 'node:path';
 
-export const EXTENSOES_ESTATICAS: readonly string[] = [
+const EXTENSOES_ESTATICAS: readonly string[] = [
   '.html', '.js', '.css', '.json', '.png', '.jpg', '.jpeg', '.webp',
   '.svg', '.woff2', '.woff', '.ico', '.wasm', '.bin', '.avif', '.bmp',
   '.gif', '.txt', '.map',
