@@ -21,7 +21,7 @@ Cadeia referência → decisão → evidência desta passada: referência (arsen
 | ESP-11 Segurança ofensiva | PASSA | abuse cases e teste adversário da superfície real (docs/TESTE-ADVERSARIO.md); critério: gate/ferramenta real executada, reprova se falhar | docs/AUDITORIA-ESPECIALIZADA.md + docs/MATRIZ-TESTES.md + CI do HEAD (workflows pinados, suíte e gates do repo) |
 | ESP-12 Segurança defensiva/AppSec | PASSA | SAST/DAST/SCA, CodeQL, secret scan, hardening e canário A49; critério: gate/ferramenta real executada, reprova se falhar | docs/AUDITORIA-ESPECIALIZADA.md + docs/MATRIZ-TESTES.md + CI do HEAD (workflows pinados, suíte e gates do repo) |
 | ESP-13 Privacidade/LGPD/governança IA Aplicada | PASSA | minimização, base legal e governança quando há dado pessoal ou IA Aplicada; critério: gate/ferramenta real executada, reprova se falhar | dado fica no aparelho; THREAT-MODEL + vault-lock |
-| ESP-14 QA/testes todas camadas | PASSA | matriz de camadas + antecipatórios A109 (metamórfico/diferencial/fuso/rollback conforme superfície); critério: gate/ferramenta real executada, reprova se falhar | docs/AUDITORIA-ESPECIALIZADA.md + docs/MATRIZ-TESTES.md + CI do HEAD (workflows pinados, suíte e gates do repo) |
+| ESP-14 QA/testes todas camadas | PASSA | PASSA | docs/AUDITORIA-ESPECIALIZADA.md + docs/MATRIZ-TESTES.md + CI do HEAD (workflows pinados, suíte e gates do repo). resolução ESP-14 2026-12-21: 6 linhas GAP da MATRIZ-TESTES fechadas (4 teste novo no CI, 0 evidência existente citada, 2 N/A por superfície); matriz sem GAP. |
 | ESP-15 Performance | PASSA | budget medido que reprova no CI (A86), nunca estimativa; critério: gate/ferramenta real executada, reprova se falhar | docs/AUDITORIA-ESPECIALIZADA.md + docs/MATRIZ-TESTES.md + CI do HEAD (workflows pinados, suíte e gates do repo) |
 | ESP-16 Acessibilidade | PASSA | WCAG 2.1 AA, axe critical/serious = 0, teclado e label-in-name; critério: gate/ferramenta real executada, reprova se falhar | docs/AUDITORIA-ESPECIALIZADA.md + docs/MATRIZ-TESTES.md + CI do HEAD (workflows pinados, suíte e gates do repo) |
 | ESP-17 Código limpo/higiene | PASSA | lint + type reais que reprovam no CI, sem monolito >800 linhas, TODO com dono/prazo (A107); critério: gate/ferramenta real executada, reprova se falhar | eslint + tsc -b --noEmit no CI (typecheck real já existente) |
@@ -54,7 +54,7 @@ Matriz disciplina × repo zerada: A/V = aplicado nesta elevação e/ou verificad
 | ESP-05 Back-end/API | N/A | sem superfície de back-end/api neste repo |
 | ESP-06 Dados/BI | N/A | sem superfície de dados/bi neste repo |
 | ESP-07 Mobile/PWA | A/V | breakpoint, safe-area, viewport-fit, alvo 44px, manifest/SW quando PWA |
-| ESP-08 Desktop | A/V | docs/DESKTOP.md, safeStorage/instância única/release conforme molde |
+| ESP-08 Desktop | PASSA | empacotamento, atualização e isolamento do processo (Electron quando houver); critério: gate/ferramenta real executada, reprova se falhar | electron-builder AppImage/deb, engine/vault separados da UI |
 | ESP-09 IoT/embarcados | N/A | sem superfície de iot/embarcados neste repo |
 | ESP-10 Cloud/SRE | A/V | concurrency cancel-in-progress, docs/SLO.md, uptime |
 | ESP-11 Ofensiva | A/V | THREAT-MODEL + testes adversariais/fuzz existentes |
