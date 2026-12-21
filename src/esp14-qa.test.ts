@@ -2,8 +2,7 @@
 // nada pela metade"). Fecha as linhas GAP da docs/MATRIZ-TESTES.md com
 // teste real executando nesta suite do CI, so com a biblioteca padrao.
 // Camadas cobertas aqui: Pentest, Dispositivo, Responsivo, i18n.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-const itLongo = (nome, fn) => it(nome, fn, 60000);
+import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 
 import { dirname, join, resolve } from "node:path";

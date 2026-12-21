@@ -151,7 +151,8 @@ jobs:
           APP=$(ls -d release/mac*/*.app | head -n 1)
           codesign --verify --verbose=2 "$APP"
           BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
-          node scripts/verificar-fuses.mjs "$BIN"
+          FW="$APP/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
+          node scripts/verificar-fuses.mjs "$FW"
           "$BIN" > /tmp/smoke.log 2>&1 &
           PID=$!
           sleep 20
