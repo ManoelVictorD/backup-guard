@@ -12,7 +12,7 @@
     ],
     "linux": {
       "category": "Utility",
-      "description": "Backup criptografado, com versões e agendamento — 100% local e grátis.",
+      "description": "Backup criptografado, com vers\u00f5es e agendamento \u2014 100% local e gr\u00e1tis.",
       "icon": "build/icon.png",
       "syncDesktopName": true,
       "target": [
@@ -82,7 +82,7 @@
     "react-dom": "19.2.1",
     "zod": "4.6.7"
   },
-  "description": "Backup criptografado (AES-256-GCM, PBKDF2), com versões, backup incremental, agendamento e restauração com verificação de integridade — 100% local, grátis, em pt-BR.",
+  "description": "Backup criptografado (AES-256-GCM, PBKDF2), com vers\u00f5es, backup incremental, agendamento e restaura\u00e7\u00e3o com verifica\u00e7\u00e3o de integridade \u2014 100% local, gr\u00e1tis, em pt-BR.",
   "desktopName": "Backup Guard",
   "devDependencies": {
     "@eslint/js": "9.39.2",
@@ -120,7 +120,9 @@
     "glob": "^14.0.6",
     "minimatch": "^11.0.8",
     "tar": "^8.1.7",
-    "tinypool": "2.2.0"
+    "tinypool": "2.2.0",
+    "plist": "^5.2.2",
+    "semver": "^7.8.6"
   },
   "private": true,
   "scripts": {
