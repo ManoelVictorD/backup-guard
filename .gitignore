@@ -4,6 +4,7 @@ dist/
 dist-electron/
 release/
 coverage/
+visual-actual/
 *.tsbuildinfo
 
 # Dados locais do usuário — NUNCA entram no repo (o cofre cifrado e a

@@ -1,0 +1,4 @@
+{
+  "maxDiff": 0.08,
+  "nota": "teto cross-env do diff por pixel com fonte deterministica versionada; mesmo teto medido no qa-visual do agenda-simples"
+}
