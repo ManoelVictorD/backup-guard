@@ -134,6 +134,7 @@
     "dev:electron": "npm run build:electron && electron .",
     "dist": "npm run build && electron-builder --linux AppImage deb --publish never",
     "lint": "eslint .",
+    "design-lint": "node scripts/design-lint.mjs",
     "preview": "vite preview",
     "start": "electron .",
     "test": "vitest run",
