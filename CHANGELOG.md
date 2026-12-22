@@ -2,6 +2,14 @@
 
 ## [Não lançado]
 
+### Corrigido
+- Auditoria de dependências do CI (2026-12-21): `@types/jsdom`
+  28.0.1 → 28.0.3, que troca o `parse5` aninhado vulnerável
+  (7.3.0, GHSA-wp8c-jm64-5g84, DoS por pareamento incorreto de
+  surrogate baixo) pelo `parse5` 8.1.1 já presente na árvore.
+  Advisory real corrigido na dependência, sem afrouxar o
+  `npm audit --audit-level=high`.
+
 ### Adicionado
 - Elevações ESP-01–21 aplicadas (2026-12-18): molde universal de especialistas, catálogo de boas práticas por disciplina, release fechada com SBOM/atestação, acessibilidade de teclado e transversal de repositório.
 
