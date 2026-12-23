@@ -52,9 +52,9 @@ import {
   type VaultHeader,
 } from '../src/lib/types';
 
-export const IV_BYTES = 12;
+const IV_BYTES = 12;
 
-export interface BackupProgress {
+interface BackupProgress {
   phase: 'varrendo' | 'cifrando' | 'gravando-manifesto' | 'concluído';
   filesDone: number;
   filesTotal: number;
@@ -137,7 +137,7 @@ function assertValidVersion(version: number): void {
 }
 
 /** SHA-256 de um arquivo, por stream (nunca carrega o arquivo inteiro). */
-export async function hashFile(filePath: string): Promise<string> {
+async function hashFile(filePath: string): Promise<string> {
   return new Promise((resolvePromise, rejectPromise) => {
     const hash = createHash('sha256');
     const stream = createReadStream(filePath);
@@ -231,7 +231,7 @@ async function decryptFile(key: Buffer, sourcePath: string, destPath: string): P
 }
 
 /** Varre a origem (recursiva, sem seguir symlink que escape da raiz). */
-export async function walkSource(root: string): Promise<SourceFile[]> {
+async function walkSource(root: string): Promise<SourceFile[]> {
   // Raiz real (sem symlink): a comparação é sempre realpath x realpath.
   const absoluteRoot = realpathSync(resolve(root));
   const out: SourceFile[] = [];
@@ -322,18 +322,6 @@ export function vaultPaths(vaultDir: string): VaultPaths {
     latest: join(vaultDir, 'latest.json'),
     schedule: join(vaultDir, 'schedule.json'),
   };
-}
-
-export function readHeader(vaultDir: string): VaultHeader {
-  const paths = vaultPaths(vaultDir);
-  if (!existsSync(paths.header)) {
-    throw new BackupError('not-a-vault', 'Esta pasta não é um cofre do Backup Guard.');
-  }
-  try {
-    return JSON.parse(readFileSync(paths.header, 'utf-8')) as VaultHeader;
-  } catch {
-    throw new BackupError('corrupt-header', 'Cabeçalho do cofre ilegível — o cofre pode estar corrompido.');
-  }
 }
 
 export function listVersions(vaultDir: string): number[] {
@@ -713,6 +701,3 @@ export function pruneOrphanBlobs(
   return deleted;
 }
 
-export function manifestFileName(version: number): string {
-  return `v${String(version).padStart(4, '0')}.bgenc`;
-}

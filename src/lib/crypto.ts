@@ -15,13 +15,13 @@
 export const KDF_ITERATIONS = 600_000;
 /** Teto de iterações aceito de um cabeçalho (anti-DoS na abertura). */
 export const KDF_ITERATIONS_MAX = 2_000_000;
-export const KDF_HASH = 'SHA-512';
-export const SALT_BYTES = 16;
-export const IV_BYTES = 12;
-export const KEY_BITS = 256;
+const KDF_HASH = 'SHA-512';
+const SALT_BYTES = 16;
+const IV_BYTES = 12;
+const KEY_BITS = 256;
 
 /** SubtleCrypto do ambiente (navegador ou Node ≥ 19). Falha alto se ausente. */
-export function subtle(): SubtleCrypto {
+function subtle(): SubtleCrypto {
   const cryptoObj = globalThis.crypto;
   if (!cryptoObj || !cryptoObj.subtle) {
     throw new Error('WebCrypto indisponível neste ambiente — sem ele não há backup seguro.');
@@ -29,7 +29,7 @@ export function subtle(): SubtleCrypto {
   return cryptoObj.subtle;
 }
 
-export function randomBytes(length: number): Uint8Array {
+function randomBytes(length: number): Uint8Array {
   const bytes = new Uint8Array(length);
   globalThis.crypto.getRandomValues(bytes);
   return bytes;

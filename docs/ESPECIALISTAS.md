@@ -105,3 +105,17 @@ keyless verificada, SBOM por SO e proveniência, macOS com
 assinatura ad-hoc. O que resta é só o impossível sem pagar,
 nomeado com fonte em `docs/DESKTOP.md`: Authenticode e
 notarização. Sem prazo escondido e sem PARCIAL disfarçado.
+
+## ESP-17 Código limpo: knip como gate (2026-12-23)
+
+- Veredito: PASSA. Código morto e dependência sem uso viraram gate
+  executável: knip 6.57.0 fixado em devDependencies, configuração em
+  `knip.json` com as entradas reais do projeto, script `npm run knip` e
+  passo próprio no CI (`.github/workflows/ci.yml`) que reprova em
+  qualquer achado. Gate rodado localmente com dependências instaladas
+  antes do commit.
+- Achados da primeira rodada e destino de cada um: 2 dependências apontadas: axe-core carregada fora de import em scripts/qa-visual.mjs, exceção nomeada em ignoreDependencies; fake-indexeddb sem nenhum uso no repositório, removida de devDependencies e do lockfile. 16 exports mortos e 7 tipos exportados mortos: declarações sem uso removidas (readHeader, manifestFileName, isPathInsideRoot com o import sep órfão, RETENTION_DEFAULT, vaultConfigSchema, VaultInfo, VaultConfig, NewVaultRequest, RestoreRequest) e export removido onde o uso interno continua (IV_BYTES nos dois módulos, hashFile, walkSource, KDF_HASH, SALT_BYTES, KEY_BITS, subtle, randomBytes, VAULT_FORMAT, vaultNameSchema, BackupProgress, BackupKind, ScheduleFrequency). Typecheck e suíte completa verdes após a limpeza.
+- Exceção nomeada na configuração, quando existe, é só para dependência
+  carregada fora de import (leitura do arquivo em `node_modules` ou
+  `requireTools`), uso real que o knip não enxerga. Nenhum achado foi
+  silenciado sem justificativa e o gate não foi enfraquecido.

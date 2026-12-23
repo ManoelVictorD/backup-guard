@@ -19,14 +19,6 @@ import { BackupError, type VaultHeader } from '../src/lib/types';
 import { vaultHeaderSchema } from '../src/lib/validate';
 import { createPasswordVerifier, listVersions, readManifest, vaultPaths, verifyPassword } from './engine';
 
-export interface VaultInfo {
-  vaultId: string;
-  name: string;
-  createdAt: string;
-  versions: number[];
-  latestVersion: number | null;
-}
-
 /** Cria um cofre novo (pasta vazia ou inexistente). */
 export function createVault(vaultDir: string, name: string, password: string): VaultHeader {
   if (typeof password !== 'string' || password.length < 12) {

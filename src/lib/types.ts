@@ -19,11 +19,10 @@
 //                           sensível).
 
 export const MANIFEST_FORMAT = 'backup-guard-manifest/1';
-export const VAULT_FORMAT = 'backup-guard-vault/1';
+const VAULT_FORMAT = 'backup-guard-vault/1';
 export const MAX_FILE_BYTES = 1024 * 1024 * 1024; // 1 GiB por arquivo
 export const MAX_FILES_PER_BACKUP = 200_000;
 export const MAX_PATH_LENGTH = 1024;
-export const RETENTION_DEFAULT = 7;
 
 /** Uma entrada de arquivo dentro de um manifesto. */
 export interface ManifestFile {
@@ -39,7 +38,7 @@ export interface ManifestFile {
   encryptedBytes: number;
 }
 
-export type BackupKind = 'full' | 'incremental';
+type BackupKind = 'full' | 'incremental';
 
 export interface Manifest {
   format: typeof MANIFEST_FORMAT;
@@ -85,7 +84,7 @@ export interface VaultHeader {
   verifier?: { algo: 'AES-256-GCM'; dataB64: string };
 }
 
-export type ScheduleFrequency = 'daily' | 'weekly' | 'disabled';
+type ScheduleFrequency = 'daily' | 'weekly' | 'disabled';
 
 export interface Schedule {
   frequency: ScheduleFrequency;
@@ -95,15 +94,6 @@ export interface Schedule {
   weekdays: number[];
   enabled: boolean;
   retention: number;
-}
-
-export interface VaultConfig {
-  header: VaultHeader;
-  /** Pasta de origem (caminho absoluto, só no desktop). */
-  sourceDir: string;
-  /** Pasta do cofre (caminho absoluto, só no desktop). */
-  vaultDir: string;
-  schedule: Schedule;
 }
 
 /** Um arquivo da origem, pronto para o planejamento do backup. */

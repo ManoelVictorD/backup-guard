@@ -8,18 +8,7 @@
 // renderer).
 
 import { existsSync, realpathSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
-
-export function isPathInsideRoot(root: string, candidate: string): boolean {
-  try {
-    const realRoot = realpathSync(root);
-    const realCandidate = realpathSync(candidate);
-    const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
-    return realCandidate === realRoot || realCandidate.startsWith(prefix);
-  } catch {
-    return false;
-  }
-}
+import { resolve } from 'node:path';
 
 /** Resolve um caminho pedido pelo renderer; null quando fora da raiz. */
 export function resolveSafeDir(requestedPath: string): string | null {

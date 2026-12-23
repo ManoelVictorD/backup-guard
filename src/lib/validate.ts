@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { KDF_ITERATIONS } from './crypto';
 
-export const vaultNameSchema = z
+const vaultNameSchema = z
   .string()
   .trim()
   .min(1, 'Dê um nome ao cofre.')
@@ -50,13 +50,6 @@ export const vaultHeaderSchema = z.object({
     .optional(),
 });
 
-export const vaultConfigSchema = z.object({
-  header: vaultHeaderSchema,
-  sourceDir: z.string().min(1).max(4096),
-  vaultDir: z.string().min(1).max(4096),
-  schedule: scheduleSchema,
-});
-
 export const restoreRequestSchema = z.object({
   version: z.number().int().min(1),
   targetDir: z.string().min(1).max(4096),
@@ -74,9 +67,6 @@ export const newVaultRequestSchema = z.object({
   message: 'As senhas não conferem.',
   path: ['passwordConfirm'],
 });
-
-export type NewVaultRequest = z.infer<typeof newVaultRequestSchema>;
-export type RestoreRequest = z.infer<typeof restoreRequestSchema>;
 
 /** Abertura de cofre pelo IPC: caminho, senha e origem, com tetos. */
 export const openVaultRequestSchema = z.object({
