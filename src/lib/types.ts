@@ -19,7 +19,6 @@
 //                           sensível).
 
 export const MANIFEST_FORMAT = 'backup-guard-manifest/1';
-const VAULT_FORMAT = 'backup-guard-vault/1';
 export const MAX_FILE_BYTES = 1024 * 1024 * 1024; // 1 GiB por arquivo
 export const MAX_FILES_PER_BACKUP = 200_000;
 export const MAX_PATH_LENGTH = 1024;
@@ -63,7 +62,7 @@ export interface Manifest {
 }
 
 export interface VaultHeader {
-  format: typeof VAULT_FORMAT;
+  format: 'backup-guard-vault/1';
   vaultId: string;
   createdAt: string;
   kdf: { algo: 'PBKDF2-SHA-512'; iterations: number; saltB64: string };
