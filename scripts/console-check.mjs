@@ -122,7 +122,7 @@ try {
 
   // 6. Restaura a versão 1 (íntegra) com verificação e confere o conteúdo.
   await page.getByTestId('restaurar-v1').click();
-  await page.getByText('Conteúdo restaurado — versão 1').waitFor({ timeout: timeoutMs });
+  await page.getByText('Conteúdo restaurado: versão 1').waitFor({ timeout: timeoutMs });
   await page.getByText('CONTRATO DE PRESTAÇÃO DE SERVIÇOS').waitFor({ timeout: timeoutMs });
 
   // 7. Navega pelas demais abas (Arquivos, Agendamento, Como protege).

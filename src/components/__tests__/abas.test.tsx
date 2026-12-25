@@ -319,7 +319,7 @@ describe('VersoesTab', () => {
     );
     expect(screen.getByText(/1 problema\(s\)/)).toBeInTheDocument();
     expect(screen.getByText(/hash não confere/)).toBeInTheDocument();
-    expect(screen.getByText('Conteúdo restaurado — versão 1')).toBeInTheDocument();
+    expect(screen.getByText('Conteúdo restaurado: versão 1')).toBeInTheDocument();
     expect(screen.getByText('texto restaurado')).toBeInTheDocument();
   });
 });
