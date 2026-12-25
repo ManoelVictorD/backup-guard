@@ -9,7 +9,7 @@ describe('App (demo web)', () => {
     render(<App />);
     expect(screen.getByText('Backup manual ou pago; quando precisa, não existe.')).toBeInTheDocument();
     expect(screen.getByTestId('criar-cofre-demo')).toBeInTheDocument();
-    expect(screen.getByText('Demonstração web — nada sai do navegador')).toBeInTheDocument();
+    expect(screen.getByText('Demonstração web, nada sai do navegador')).toBeInTheDocument();
   });
 
   it('cria o cofre, faz backup completo e depois incremental', async () => {

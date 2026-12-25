@@ -24,7 +24,7 @@ const KEY_BITS = 256;
 function subtle(): SubtleCrypto {
   const cryptoObj = globalThis.crypto;
   if (!cryptoObj || !cryptoObj.subtle) {
-    throw new Error('WebCrypto indisponível neste ambiente — sem ele não há backup seguro.');
+    throw new Error('WebCrypto indisponível neste ambiente, sem ele não há backup seguro.');
   }
   return cryptoObj.subtle;
 }

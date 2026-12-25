@@ -49,7 +49,7 @@ export function PainelTab(props: PainelTabProps) {
         <h1>Backup manual ou pago; quando precisa, não existe.</h1>
         <p>
           O Backup Guard cifra tudo com AES-256-GCM, guarda versões, roda backup
-          incremental e agendado, e restaura com verificação de integridade — 100%
+          incremental e agendado, e restaura com verificação de integridade, 100%
           local, grátis, sem conta e sem nuvem. Se a senha for perdida, nem o autor
           do programa abre o backup: é assim que tem que ser.
         </p>
@@ -72,7 +72,7 @@ export function PainelTab(props: PainelTabProps) {
         <h2>Criar o cofre de demonstração</h2>
         <p className="muted">
           A demonstração usa uma pasta virtual com 4 arquivos de exemplo. A senha já
-          vem preenchida com uma senha forte gerada na hora — troque se quiser.
+          vem preenchida com uma senha forte gerada na hora, troque se quiser.
         </p>
         <div className="field">
           <label htmlFor="demo-name">Nome do cofre</label>
@@ -92,7 +92,7 @@ export function PainelTab(props: PainelTabProps) {
             autoComplete="new-password"
           />
           <PasswordMeter password={demoPasswordValue} />
-          <span className="hint">Sem essa senha ninguém abre o backup — guarde-a num gerenciador de senhas.</span>
+          <span className="hint">Sem essa senha ninguém abre o backup, guarde-a num gerenciador de senhas.</span>
         </div>
         <button
           type="button"
@@ -175,7 +175,7 @@ export function PainelTab(props: PainelTabProps) {
             <div className="label">Versões guardadas</div>
           </div>
           <div className="kpi">
-            <div className="value">{latestVersion ?? '—'}</div>
+            <div className="value">{latestVersion ?? '-'}</div>
             <div className="label">Última versão</div>
           </div>
           <div className="kpi">
@@ -183,7 +183,7 @@ export function PainelTab(props: PainelTabProps) {
             <div className="label">Backups concluídos</div>
           </div>
           <div className="kpi">
-            <div className="value">{nextDue ? formatDateTime(nextDue.toISOString()) : '—'}</div>
+            <div className="value">{nextDue ? formatDateTime(nextDue.toISOString()) : '-'}</div>
             <div className="label">Próximo backup agendado</div>
           </div>
         </section>
@@ -195,7 +195,7 @@ export function PainelTab(props: PainelTabProps) {
           <p className="muted">
             {isDesktop
               ? `Origem: ${desktop?.sourceDir ?? ''}`
-              : 'Pasta virtual com arquivos de exemplo — edite na aba Arquivos e rode o backup.'}
+              : 'Pasta virtual com arquivos de exemplo, edite na aba Arquivos e rode o backup.'}
           </p>
           <p className="muted">
             Agendamento: {describeSchedule(schedule)}

@@ -24,7 +24,7 @@ export function AgendamentoTab(props: AgendamentoTabProps) {
     <p className="muted">
       O backup roda sozinho no horário, sem você lembrar. No desktop, ele roda quando o
       app está aberto; com a senha guardada no chaveiro do sistema, roda mesmo com o app
-      fechado. Na demonstração, o agendamento é só uma simulação — nada é agendado de
+      fechado. Na demonstração, o agendamento é só uma simulação, nada é agendado de
       verdade no navegador.
     </p>
     <div className="field">
@@ -99,7 +99,7 @@ export function AgendamentoTab(props: AgendamentoTabProps) {
       </div>
     )}
     <div className="field">
-      <label htmlFor="sched-retention">Retenção — quantas versões guardar (1–365)</label>
+      <label htmlFor="sched-retention">Retenção, quantas versões guardar (1 a 365)</label>
       <input
         id="sched-retention"
         type="number"

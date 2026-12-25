@@ -16,7 +16,7 @@ export function PasswordMeter({ password }: { password: string }) {
       </div>
       <p className="small muted" style={{ margin: '6px 0 0' }}>
         Força: <strong>{label}</strong>
-        {tips.length > 0 ? ` — ${tips.join(' ')}` : ' — boa senha.'}
+        {tips.length > 0 ? `, ${tips.join(' ')}` : ', boa senha.'}
       </p>
     </div>
   );

@@ -16,8 +16,8 @@ describe('formatBytes', () => {
   });
 
   it('valor inválido vira travessão', () => {
-    expect(formatBytes(-1)).toBe('—');
-    expect(formatBytes(Number.NaN)).toBe('—');
+    expect(formatBytes(-1)).toBe('-');
+    expect(formatBytes(Number.NaN)).toBe('-');
   });
 });
 
@@ -28,7 +28,7 @@ describe('formatDateTime / formatDate', () => {
   });
 
   it('data inválida vira travessão', () => {
-    expect(formatDateTime('não-é-data')).toBe('—');
+    expect(formatDateTime('não-é-data')).toBe('-');
   });
 });
 

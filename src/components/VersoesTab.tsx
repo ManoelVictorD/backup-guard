@@ -31,7 +31,7 @@ export function VersoesTab(props: VersoesTabProps) {
       </p>
       {versions.length === 0 && (
         <div data-testid="versoes-vazio">
-          <p className="muted">Nenhuma versão ainda — o cofre está vazio de backups.</p>
+          <p className="muted">Nenhuma versão ainda, o cofre está vazio de backups.</p>
           <button type="button" className="btn" onClick={onGoPainel}>
             Fazer o primeiro backup
           </button>
@@ -111,7 +111,7 @@ export function VersoesTab(props: VersoesTabProps) {
               <ul className="small" style={{ marginTop: 8 }}>
                 {verifyResult.problems.map((p) => (
                   <li key={p.path}>
-                    <span className="mono">{p.path}</span> — {p.problem}
+                    <span className="mono">{p.path}</span>, {p.problem}
                   </li>
                 ))}
               </ul>
@@ -123,7 +123,7 @@ export function VersoesTab(props: VersoesTabProps) {
 
     {restored && restoredVersion !== null && (
       <section className="card">
-        <h2>Conteúdo restaurado — versão {restoredVersion}</h2>
+        <h2>Conteúdo restaurado: versão {restoredVersion}</h2>
         <p className="muted">
           Todos os arquivos foram decifrados e tiveram o hash SHA-256 conferido contra o
           manifesto antes de serem entregues. Se um só arquivo falhasse, nada seria

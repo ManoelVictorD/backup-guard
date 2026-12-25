@@ -21,7 +21,7 @@ export const passwordSchema = z
 
 const hhmm = z
   .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido — use HH:MM, ex.: 02:00.');
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido, use HH:MM, ex.: 02:00.');
 
 export const scheduleSchema = z.object({
   frequency: z.enum(['daily', 'weekly', 'disabled']),

@@ -173,7 +173,7 @@ export function validateManifest(value: unknown, expectedVaultId: string): Manif
     throw new BackupError('invalid-manifest', 'Manifesto inválido: formato desconhecido.');
   }
   if (m.vaultId !== expectedVaultId) {
-    throw new BackupError('invalid-manifest', 'Manifesto de outro cofre — recusa por segurança.');
+    throw new BackupError('invalid-manifest', 'Manifesto de outro cofre, recusa por segurança.');
   }
   if (!Number.isInteger(m.version) || (m.version as number) < 1) {
     throw new BackupError('invalid-manifest', 'Manifesto inválido: versão fora da faixa.');

@@ -48,8 +48,8 @@ function randomVaultId(): string {
 export function demoSeedFiles(): DemoFile[] {
   const now = Date.now();
   const files: Array<[string, string]> = [
-    ['documentos/contrato-prestacao.txt', 'CONTRATO DE PRESTAÇÃO DE SERVIÇOS\n\nContratante: Ana Souza\nValor mensal: R$ 2.400,00\nInício: 01/12/2026\n\nCláusula 1 — o prestador entrega o relatório até o dia 5.\n'],
-    ['documentos/notas-da-reuniao.txt', 'Reunião 09/12 — pendências:\n- Enviar proposta até sexta\n- Revisar orçamento de janeiro\n- Ligar para o contador\n'],
+    ['documentos/contrato-prestacao.txt', 'CONTRATO DE PRESTAÇÃO DE SERVIÇOS\n\nContratante: Ana Souza\nValor mensal: R$ 2.400,00\nInício: 01/12/2026\n\nCláusula 1, o prestador entrega o relatório até o dia 5.\n'],
+    ['documentos/notas-da-reuniao.txt', 'Reunião 09/12, pendências:\n- Enviar proposta até sexta\n- Revisar orçamento de janeiro\n- Ligar para o contador\n'],
     ['planilhas/orcamento-2026.csv', 'mes,receita,despesa\n2026-10,18400,12900\n2026-11,19850,14120\n2026-12,22300,15200\n'],
     ['fotos/legenda-viagem.txt', 'Viagem a Ouro Preto, novembro de 2026.\nFotos originais guardadas nesta pasta.\n'],
   ];
@@ -185,7 +185,7 @@ export class DemoVault {
         const plain = await decryptBytes(this.key, blob);
         hashes.set(file.sha256, await sha256Hex(plain));
       } catch {
-        problems.push({ path: file.path, problem: 'falha na decifragem — blob adulterado' });
+        problems.push({ path: file.path, problem: 'falha na decifragem, blob adulterado' });
       }
     }
     for (const problem of verifyVersion(manifest, hashes)) {
@@ -233,7 +233,7 @@ export class DemoVault {
       try {
         plain = await decryptBytes(this.key, blob);
       } catch {
-        throw new BackupError('integrity-failed', `Restauração recusada: ${file.path} falhou na decifragem — adulterado.`);
+        throw new BackupError('integrity-failed', `Restauração recusada: ${file.path} falhou na decifragem, adulterado.`);
       }
       if ((await sha256Hex(plain)) !== file.sha256) {
         throw new BackupError('integrity-failed', `Restauração recusada: hash de ${file.path} não confere.`);

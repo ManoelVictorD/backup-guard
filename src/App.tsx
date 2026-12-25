@@ -113,7 +113,7 @@ export default function App() {
       setDemoRuns([]);
       setVerifyResult(null);
       setRestored(null);
-      setNotice('Cofre de demonstração criado e destravado. Os arquivos de exemplo já estão na pasta virtual — rode o primeiro backup.');
+      setNotice('Cofre de demonstração criado e destravado. Os arquivos de exemplo já estão na pasta virtual, rode o primeiro backup.');
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -132,7 +132,7 @@ export default function App() {
       setNotice(
         run.kind === 'full'
           ? `Backup completo (versão ${run.version}): ${run.filesNew} arquivo(s) cifrado(s), ${formatBytes(run.bytesNew)}.`
-          : `Backup incremental (versão ${run.version}): ${run.filesChanged} alterado(s), ${run.filesNew} novo(s), ${run.filesUnchanged} sem mudança — só o que mudou foi cifrado de novo.`,
+          : `Backup incremental (versão ${run.version}): ${run.filesChanged} alterado(s), ${run.filesNew} novo(s), ${run.filesUnchanged} sem mudança, só o que mudou foi cifrado de novo.`,
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -160,8 +160,8 @@ export default function App() {
       setVerifyResult({ version, problems });
       setNotice(
         problems.length === 0
-          ? `Versão ${version}: integridade OK — todos os arquivos decifrados e com o hash conferido.`
-          : `Versão ${version}: ${problems.length} problema(s) de integridade detectado(s) — o backup NÃO é confiável.`,
+          ? `Versão ${version}: integridade OK, todos os arquivos decifrados e com o hash conferido.`
+          : `Versão ${version}: ${problems.length} problema(s) de integridade detectado(s), o backup NÃO é confiável.`,
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -212,7 +212,7 @@ export default function App() {
     }
     clearMessages();
     try {
-      demoVault.setFile(path, 'Conteúdo novo — edite na aba Arquivos.\n');
+      demoVault.setFile(path, 'Conteúdo novo, edite na aba Arquivos.\n');
       setNewFilePath('');
       setNotice(`Arquivo "${path}" criado na pasta virtual.`);
     } catch (e) {
@@ -309,7 +309,7 @@ export default function App() {
         keychainAvailable: summary.keychainAvailable,
       });
       setDesktopManifests(await window.backupGuard.listManifests(desktopVaultDir));
-      setNotice('Cofre aberto. A senha está só na memória — fechar o cofre apaga a senha.');
+      setNotice('Cofre aberto. A senha está só na memória, fechar o cofre apaga a senha.');
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -368,7 +368,7 @@ export default function App() {
         targetDir: target,
         overwrite: false,
       });
-      setNotice(`Versão ${version} restaurada: ${result.filesRestored} arquivo(s), ${formatBytes(result.bytesRestored)} — todos com o hash conferido.`);
+      setNotice(`Versão ${version} restaurada: ${result.filesRestored} arquivo(s), ${formatBytes(result.bytesRestored)}, todos com o hash conferido.`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -402,8 +402,8 @@ export default function App() {
       const ok = await window.backupGuard.storeSchedulePassword(desktop.vaultDir, desktopPassword);
       setNotice(
         ok
-          ? 'Senha guardada no chaveiro do sistema — o backup agendado roda mesmo com o app fechado.'
-          : 'O chaveiro do sistema não está disponível neste computador — o agendamento só roda com o app aberto e o cofre destravado.',
+          ? 'Senha guardada no chaveiro do sistema, o backup agendado roda mesmo com o app fechado.'
+          : 'O chaveiro do sistema não está disponível neste computador, o agendamento só roda com o app aberto e o cofre destravado.',
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -434,7 +434,7 @@ export default function App() {
           </div>
         </div>
         <div className="spacer" />
-        <span className="mode-badge">{isDesktop ? 'App de desktop' : 'Demonstração web — nada sai do navegador'}</span>
+        <span className="mode-badge">{isDesktop ? 'App de desktop' : 'Demonstração web, nada sai do navegador'}</span>
       </header>
 
       <nav className="tabs" aria-label="Seções do app">
@@ -561,7 +561,7 @@ export default function App() {
       <LoadingIndicator busy={busy} />
 
       <footer className="footer">
-        Backup Guard 1.0.0 — backup criptografado, local e grátis. AES-256-GCM · PBKDF2-SHA-512
+        Backup Guard 1.0.0, backup criptografado, local e grátis. AES-256-GCM · PBKDF2-SHA-512
         (600.000 iterações) · SHA-256 · 100% offline. Sem conta, sem nuvem, sem telemetria.
       </footer>
     </div>

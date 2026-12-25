@@ -31,7 +31,7 @@ export function ArquivosTab(props: ArquivosTabProps) {
         <p className="muted">Clique num arquivo para ver e editar o conteúdo. A edição só entra no backup quando você rodar o próximo.</p>
         {demoFiles.length === 0 && (
           <p className="muted" data-testid="arquivos-vazio">
-            Nenhum arquivo na pasta virtual ainda — crie o primeiro no campo abaixo e rode o
+            Nenhum arquivo na pasta virtual ainda, crie o primeiro no campo abaixo e rode o
             backup no Painel.
           </p>
         )}
@@ -56,7 +56,7 @@ export function ArquivosTab(props: ArquivosTabProps) {
                 onClick={() => {
                   demoVault.removeFile(file.path);
                   if (selectedFile === file.path) setSelectedFile('');
-                  setNotice(`"${file.path}" removido da pasta virtual — o próximo backup registra a exclusão.`);
+                  setNotice(`"${file.path}" removido da pasta virtual, o próximo backup registra a exclusão.`);
                 }}
               >
                 Excluir
@@ -95,7 +95,7 @@ export function ArquivosTab(props: ArquivosTabProps) {
         <p className="muted">
           No desktop, os arquivos vivem na pasta de origem do seu computador. Aqui está
           o que a versão mais recente do cofre contém (o conteúdo está cifrado no
-          cofre — a lista é o manifesto).
+          cofre, a lista é o manifesto).
         </p>
         <ul className="file-list">
           {desktopManifests[desktopManifests.length - 1].files.map((file) => (

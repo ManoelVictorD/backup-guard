@@ -44,7 +44,7 @@ export function nextRun(schedule: Schedule, from: Date = new Date()): Date | nul
 /** Descrição em pt-BR do agendamento, para a interface. */
 export function describeSchedule(schedule: Schedule): string {
   if (!schedule.enabled || schedule.frequency === 'disabled') {
-    return 'Agendamento desligado — os backups só rodam quando você pedir.';
+    return 'Agendamento desligado, os backups só rodam quando você pedir.';
   }
   const dayNames = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   if (schedule.frequency === 'daily') {
