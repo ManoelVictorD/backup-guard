@@ -119,3 +119,31 @@ notarização. Sem prazo escondido e sem PARCIAL disfarçado.
   carregada fora de import (leitura do arquivo em `node_modules` ou
   `requireTools`), uso real que o knip não enxerga. Nenhum achado foi
   silenciado sem justificativa e o gate não foi enfraquecido.
+
+## ESP-15 a ESP-21 (2026-12-26)
+
+- ESP-15 N/A: a interface do Backup Guard, no Electron e na página,
+  apresenta cofre, versões e agendamento em texto, ícones e gráficos
+  desenhados; não há imagem raster de conteúdo pedindo candidatos de
+  largura em `srcset`.
+- ESP-16 PASSA: título descritivo único da janela e da página, nomeando
+  backup criptografado com versões e agendamento. As telas internas são
+  estados do mesmo aplicativo, sem página nova que exija título próprio.
+- ESP-17 PASSA: varredura no Electron, na interface e nos scripts. As
+  capturas silenciosas restantes são a trava do cofre já removida ou
+  ilegível e a busca do navegador de QA, justificadas em comentário no
+  lugar. Erro de senha e manifesto adulterado viram exceção nomeada para
+  a pessoa, nunca silêncio.
+- ESP-18 PASSA, criado nesta passada: o aplicativo não lê variável de
+  ambiente de produto e a senha do cofre nunca vem do ambiente. O
+  `.env.example` registra a ausência e lista só ferramenta de QA e teste.
+- ESP-19 PASSA, já existia e foi lido: revisão de dependência em pull
+  request no `ci.yml`, action por SHA completo conforme o `actions.lock`,
+  reprovando severidade alta em dependência adicionada ou atualizada.
+- ESP-20 PASSA: `docs/SLO.md` prende o chamado de pessoa à página
+  pública fora do ar, deixando falha de backup, disco cheio e senha
+  errada como estados tratados na tela de quem usa, sem alerta remoto com
+  dado do cofre.
+- ESP-21 N/A: criptografia, versionamento e agendamento são
+  determinísticos; nenhum modelo é treinado ou servido. Esquema de dado
+  de treino não tem onde se aplicar.
