@@ -147,3 +147,13 @@ notarização. Sem prazo escondido e sem PARCIAL disfarçado.
 - ESP-21 N/A: criptografia, versionamento e agendamento são
   determinísticos; nenhum modelo é treinado ou servido. Esquema de dado
   de treino não tem onde se aplicar.
+
+## Semanal 28/12/2026, frente C: botoes fora do viewport
+
+Decisao com prova visual: em 320, 390 e 430px as abas Agendamento e
+Como protege ficavam fora da tela, atras de rolagem interna da barra
+de abas sem nenhuma indicacao de que havia mais secoes. Nao era
+artefato de metodo. Correcao: a barra de abas quebra em linhas e
+cada aba mantem alvo de toque de pelo menos 44px, preservando a
+identidade. Reverificado nas larguras afetadas e em 768px, sem
+rolagem horizontal da pagina e com todas as abas visiveis.
