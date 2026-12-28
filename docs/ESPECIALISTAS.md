@@ -157,3 +157,6 @@ artefato de metodo. Correcao: a barra de abas quebra em linhas e
 cada aba mantem alvo de toque de pelo menos 44px, preservando a
 identidade. Reverificado nas larguras afetadas e em 768px, sem
 rolagem horizontal da pagina e com todas as abas visiveis.
+Baseline visual mobile atualizada com a captura do CI desta
+correcao, conferida visualmente: todas as abas aparecem em linhas,
+sem corte e sem rolagem interna.
